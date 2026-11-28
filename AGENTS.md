@@ -34,6 +34,7 @@
 
 ## CI (GitHub Actions)
 - Workflow: `.github/workflows/build-apk.yml` (builds a **signed release** APK, uploads artifact + failure reports, publishes one stable raw APK asset).
+- Release cleanup resolves the release by ID and deletes assets by ID using `gh api --template` (raw text). Do not use `gh api --jq` output as a tag/name argument: quoted values or a tag mismatch caused `gh: Not Found (HTTP 404)` in CI #65. Stale-asset deletion is best-effort and must never fail a successful build.
 - **Versioning:** `app/version.properties` is the single source of truth. CI increments it (`PATCH` rolls 0..9 then `MINOR+1`; `MINOR` rolls 0..9 then `MAJOR+1`; `BUILD` = Android `versionCode`, always +1), passes the values to Gradle as `-PversionMajor/-PversionMinor/-PversionPatch/-PversionCodeOverride`, then commits the file back with `[skip ci]`. A local build never bumps — it reuses the committed values — so dev builds can't consume a version number and collide with CI.
 - **Release signing secrets** (repo → Settings → Secrets → Actions): `RELEASE_KEYSTORE_BASE64` (the `.jks`, `base64 -w0`), `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. The keystore is decoded to `app/release-key.jks` at build time and is gitignored; it must never be committed. Alias is `release` (PKCS12, `release-key.jks` produced by `keytool -genkeypair`).
 - `gradle.properties` must NOT contain `org.gradle.java.home` (it pointed to a local sdkman path and breaks the runner). Keep `org.gradle.jvmargs=-Xmx3g` to avoid OOM.

@@ -175,16 +175,37 @@ jobs:
           cp "$APK" "$ASSET"
           ls -lh "$ASSET"
 
-          if gh release view latest >/dev/null 2>&1; then
+          # Resolve the release by ID, not by a tag/name pair. --template is raw
+          # text (unlike --jq, which can quote values), so IDs stay usable in URLs.
+          RELEASE_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+            --template '{{.id}}' 2>/dev/null || true)
+
+          if [ -n "$RELEASE_ID" ]; then
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+              --template '{{.tag_name}}' 2>/dev/null || true)
+            [ -n "$TAG" ] || TAG=latest
+
             # Keep exactly one installable file. Old versioned assets remain in
             # the API forever otherwise and are easy to download by mistake.
-            gh api --paginate "repos/$GITHUB_REPOSITORY/releases/latest/assets" \
-              --jq '.[].name' | while IFS= read -r old; do
-                [ -z "$old" ] && continue
-                echo "Removing stale asset: $old"
-                gh release delete-asset latest "$old" -y
-              done
-            gh release upload latest "$ASSET" --clobber
+            # Cleanup is best-effort: a 404 here must never fail a valid build.
+            if gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+              --paginate \
+              --template '{{range .}}{{printf "%d\t%s\n" .id .name}}{{end}}' \
+              > release-assets.tsv 2>/dev/null; then
+              while IFS="$(printf '\t')" read -r asset_id asset_name; do
+                [ -z "$asset_id" ] && continue
+                echo "Removing stale asset: $asset_name ($asset_id)"
+                if ! gh api -X DELETE \
+                  "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+                  >/dev/null 2>&1; then
+                  echo "::warning::Could not remove stale asset $asset_name; continuing."
+                fi
+              done < release-assets.tsv
+            else
+              echo "::warning::Could not list release assets; continuing with upload."
+            fi
+
+            gh release upload "$TAG" "$ASSET" --clobber
           else
             gh release create latest "$ASSET" \
               --title "Latest build ($VERSION_NAME)" \
