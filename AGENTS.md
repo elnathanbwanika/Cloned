@@ -27,12 +27,13 @@
 - Message-dialog buttons use the shared standard `AppButton` size (40dp) end-aligned in a Row, matching the other dialogs. Do not use full-width `large = true` buttons here; they overflowed small screens.
 
 ## Installing the APK
-- **Always install the raw `.apk`**, never the Actions artifact ZIP (installing a renamed ZIP gives "package appears to be invalid/corrupt"). CI publishes a direct APK at `https://github.com/elnathanbwanika/Streamz_clonednew/releases/download/latest/LinkStreamz-<version>.apk`.
-- If an older build is already installed with a different signing key, uninstall it first — Android rejects an update with a different signature and reports it as a corrupt/invalid package.
-- CI verifies every APK with `aapt2 dump badging` (manifest/resource parse), `zipalign -c -P 16` (warning) and `apksigner verify --verbose`. A passing run means the uploaded bytes are a valid signed package; a failure after download means the file was truncated or the ZIP was installed.
+- **Always install the raw `.apk` from the single stable URL**: `https://github.com/elnathanbwanika/Streamz_clonednew/releases/download/latest/LinkStreamz-latest.apk`. CI cleans the release page every build, so this is the only asset.
+- Never install the Actions artifact ZIP (a renamed ZIP gives "package appears to be invalid/corrupt"). Old versioned links such as `LinkStreamz-3.5.6.apk` go stale on the next build and return an HTML 404 page, which Android reports as "Error parsing package".
+- If an older build is already installed with a different signing key, uninstall it first — Android rejects an update with a different signature and reports it as an invalid package.
+- CI verifies every APK with `aapt2 dump badging` + package/version assertions, `zipalign -c -P 16` (warning) and `apksigner verify --verbose`. To check a downloaded file locally: `sh scripts/check-release-apk.sh /path/to/LinkStreamz-latest.apk`.
 
 ## CI (GitHub Actions)
-- Workflow: `.github/workflows/build-apk.yml` (builds a **signed release** APK, uploads artifact + failure reports).
+- Workflow: `.github/workflows/build-apk.yml` (builds a **signed release** APK, uploads artifact + failure reports, publishes one stable raw APK asset).
 - **Versioning:** `app/version.properties` is the single source of truth. CI increments it (`PATCH` rolls 0..9 then `MINOR+1`; `MINOR` rolls 0..9 then `MAJOR+1`; `BUILD` = Android `versionCode`, always +1), passes the values to Gradle as `-PversionMajor/-PversionMinor/-PversionPatch/-PversionCodeOverride`, then commits the file back with `[skip ci]`. A local build never bumps — it reuses the committed values — so dev builds can't consume a version number and collide with CI.
 - **Release signing secrets** (repo → Settings → Secrets → Actions): `RELEASE_KEYSTORE_BASE64` (the `.jks`, `base64 -w0`), `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. The keystore is decoded to `app/release-key.jks` at build time and is gitignored; it must never be committed. Alias is `release` (PKCS12, `release-key.jks` produced by `keytool -genkeypair`).
 - `gradle.properties` must NOT contain `org.gradle.java.home` (it pointed to a local sdkman path and breaks the runner). Keep `org.gradle.jvmargs=-Xmx3g` to avoid OOM.
@@ -64,7 +65,7 @@
 - PiP aspect ratio must come from Media3 `VideoSize.pixelWidthHeightRatio`, not raw width/height: anamorphic movie files otherwise produce a stretched floating window. `PipAspectRatio.display()` is the single pure helper; `AppImages.loader()` is the single shared Coil loader (retry + prefetch), do not create per-screen loaders.
 
 ## Pitfalls
-- **"There was a problem parsing the package" on install = the APK is unsigned.** Release builds are signed only when `app/release-key.jks` exists **and** `RELEASE_KEYSTORE_PASSWORD` is set; otherwise Gradle produces an unsigned release APK on purpose rather than failing. If you ever see this on a CI artifact, the keystore secret is missing — the workflow fails early with an explicit error in that case.
+- **"Error parsing package" means the bytes on the device are not the verified APK** (HTML 404 page, Actions ZIP or truncated download). CI fails early if the keystore secret is missing, and `aapt2 dump badging` + `apksigner verify` pass on every successful build. Use only the single stable asset `LinkStreamz-latest.apk`; versioned URLs go stale on the next build.
 - `local.properties` is gitignored (machine-specific `sdk.dir`); the workflow relies on the runner's preinstalled SDK via `ANDROID_HOME=/usr/local/lib/android/sdk`.
 - `app/version.properties` is read at configuration time and written back by CI, so it must stay committed. Don't hand-edit it to "reset" a version — `versionCode` must only ever increase or Play/Android will reject the update.
 - `release` has `isMinifyEnabled = true` (R8). `app/proguard-rules.pro` keeps OkHttp, Ktor, kotlinx.serialization, Media3 and the `linktunnel`/`go` gomobile classes — a release-only crash that doesn't reproduce in debug usually means a missing keep rule there.

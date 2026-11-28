@@ -115,6 +115,9 @@ jobs:
             -PversionCodeOverride=${{ steps.version.outputs.versionCode }}
 
       - name: Verify APK package
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.versionCode }}
+          VERSION_NAME: ${{ steps.version.outputs.versionName }}
         run: |
           set -euo pipefail
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
@@ -130,6 +133,11 @@ jobs:
           "$BUILD_TOOLS/aapt2" dump badging "$APK" > apk-badging.txt
           sed -n '1,20p' apk-badging.txt
 
+          # Fail here if the built package is not the committed app/version.
+          grep -q "package: name='com.linkstreamz.app'" apk-badging.txt
+          grep -q "versionCode='$VERSION_CODE'" apk-badging.txt
+          grep -q "versionName='$VERSION_NAME'" apk-badging.txt
+
           # Report 16 KB alignment (required by some Android 15+ devices).
           # Non-fatal: AGP 8.5.1+ aligns automatically, and a failure here must
           # not block an otherwise valid APK for 4 KB devices.
@@ -141,6 +149,7 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
 
           sha256sum "$APK" | tee apk-sha256.txt
+          ls -lh "$APK"
           echo "Package verified against: $BUILD_TOOLS"
 
       - name: Upload release APK
@@ -152,8 +161,9 @@ jobs:
 
       # Actions artifacts are always ZIP archives. Installing that ZIP (even
       # renamed to .apk) produces "package appears to be invalid/corrupt" on
-      # Android. Publish the raw APK as a release asset so there is a direct,
-      # unambiguous download link.
+      # Android. Publish ONE raw APK with a permanent filename: a versioned URL
+      # goes stale on the next build, and a 404 HTML page saved as .apk gives
+      # "Error parsing package".
       - name: Publish direct APK download
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -161,16 +171,27 @@ jobs:
         run: |
           set -euo pipefail
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
-          ASSET="LinkStreamz-$VERSION_NAME.apk"
+          ASSET="LinkStreamz-latest.apk"
           cp "$APK" "$ASSET"
+          ls -lh "$ASSET"
+
           if gh release view latest >/dev/null 2>&1; then
+            # Keep exactly one installable file. Old versioned assets remain in
+            # the API forever otherwise and are easy to download by mistake.
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases/latest/assets" \
+              --jq '.[].name' | while IFS= read -r old; do
+                [ -z "$old" ] && continue
+                echo "Removing stale asset: $old"
+                gh release delete-asset latest "$old" -y
+              done
             gh release upload latest "$ASSET" --clobber
           else
             gh release create latest "$ASSET" \
               --title "Latest build ($VERSION_NAME)" \
-              --notes "Direct APK download. Verify with the SHA-256 in the workflow log."
+              --notes "Install this single raw APK. Version $VERSION_NAME; SHA-256 is in the workflow log."
           fi
           echo "Direct download: https://github.com/${{ github.repository }}/releases/download/latest/$ASSET"
+          sha256sum "$ASSET"
 
       - name: Upload build reports (on failure)
         uses: actions/upload-artifact@v4
