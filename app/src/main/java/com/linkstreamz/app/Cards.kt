@@ -122,7 +122,7 @@ fun EventCard(
                     listOf(date, countdown?.let { "Starts in $it" })
                         .filter { !it.isNullOrBlank() }
                         .joinToString(" · "),
-                    color = LinkColors.MutedText,
+                    color = LinkColors.OrangePrimary,
                     fontFamily = MonoFont,
                     fontSize = 10.sp,
                     maxLines = 1,
