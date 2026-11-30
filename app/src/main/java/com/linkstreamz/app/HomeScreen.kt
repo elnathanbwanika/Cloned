@@ -125,16 +125,25 @@ fun HomeScreen(
     val events   = (state as? FeedState.Ready)?.feed?.events ?: emptyList()
 
     val context = LocalContext.current
+    val pointsWallet by PointsWallet.state.collectAsState()
+    LaunchedEffect(Unit) { PointsWallet.init(context) }
     var dialogTarget by remember { mutableStateOf<PlayerTarget?>(null) }
     var pendingDownload by remember { mutableStateOf<Movie?>(null) }
     var mobileConfirmDownload by remember { mutableStateOf<Movie?>(null) }
     var insufficientDownloadPoints by remember { mutableStateOf<String?>(null) }
+    var movieSpendConfirmation by remember { mutableStateOf<Movie?>(null) }
+    var spendReceipt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var showDownloadRationale by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun enqueueDownload(movie: Movie) {
         when (val result = DownloadManager.downloadMovie(context, movie)) {
-            is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+            is EnqueueResult.Started -> {
+                Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                if (result.chargedPoints > 0 && result.balanceAfter != null) {
+                    spendReceipt = result.chargedPoints to result.balanceAfter
+                }
+            }
             is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
             is EnqueueResult.Rejected -> {
                 if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
@@ -174,16 +183,17 @@ fun HomeScreen(
         }
     }
 
+    fun continueMovieDownload(movie: Movie) {
+        if (DownloadConditions.isMetered(context)) mobileConfirmDownload = movie
+        else requestDownloadPermissions(movie)
+    }
+
     fun requestDownload(movie: Movie) {
         if (DownloadConditions.hasLowStorage(context)) {
             Toast.makeText(context, DownloadConditions.LOW_STORAGE_MESSAGE, Toast.LENGTH_LONG).show()
             return
         }
-        if (DownloadConditions.isMetered(context)) {
-            mobileConfirmDownload = movie
-        } else {
-            requestDownloadPermissions(movie)
-        }
+        movieSpendConfirmation = movie
     }
 
     // FEED: Reload when the app returns to the foreground. If a previous Ready
@@ -298,6 +308,27 @@ fun HomeScreen(
             text = { Text("$reason Earn points or open the points wallet to continue.", color = LsColor.TextDim, fontFamily = BodyFont) },
             confirmButton = { AppButton("Open points", { insufficientDownloadPoints = null; onOpenPoints() }) },
             dismissButton = { AppButton("Cancel", { insufficientDownloadPoints = null }, variant = AppButtonVariant.Secondary) },
+        )
+    }
+
+    movieSpendConfirmation?.let { movie ->
+        AlertDialog(
+            onDismissRequest = { movieSpendConfirmation = null },
+            containerColor = LsColor.Card,
+            title = { Text("Confirm point spend", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("Downloading ${movie.title} costs ${PointsRules.MOVIE_DOWNLOAD} points. Your balance is ${pointsWallet.balance}. Continue?", color = LsColor.TextDim, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Spend ${PointsRules.MOVIE_DOWNLOAD} points", { movieSpendConfirmation = null; continueMovieDownload(movie) }) },
+            dismissButton = { AppButton("Cancel", { movieSpendConfirmation = null }, variant = AppButtonVariant.Secondary) },
+        )
+    }
+
+    spendReceipt?.let { (spent, balance) ->
+        AlertDialog(
+            onDismissRequest = { spendReceipt = null },
+            containerColor = LsColor.Card,
+            title = { Text("Points deducted", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("$spent points deducted. Remaining balance: $balance points.", color = LsColor.TextDim, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Close", { spendReceipt = null }) },
         )
     }
 
@@ -692,17 +723,17 @@ private fun SportsContent(
 
     // Highlight downloads: the card carries the action, so the state lives here.
     val context = LocalContext.current
+    val pointsWallet by PointsWallet.state.collectAsState()
+    LaunchedEffect(Unit) { PointsWallet.init(context) }
     val downloads by DownloadManager.items.collectAsState()
     var pickerHighlight by remember { mutableStateOf<Highlight?>(null) }
     var confirmHighlightDownload by remember { mutableStateOf<HighlightDownloadRequest?>(null) }
     var highlightPointsMessage by remember { mutableStateOf<String?>(null) }
+    var highlightSpendConfirmation by remember { mutableStateOf<HighlightDownloadRequest?>(null) }
+    var highlightSpendReceipt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     fun proceedHighlightDownload(highlight: Highlight, server: StreamServer?) {
-        if (DownloadConditions.isMetered(context)) {
-            confirmHighlightDownload = HighlightDownloadRequest(highlight, server)
-            return
-        }
-        enqueueHighlightDownload(context, highlight, server) { highlightPointsMessage = it }
+        highlightSpendConfirmation = HighlightDownloadRequest(highlight, server)
     }
 
     fun startHighlightDownload(highlight: Highlight) {
@@ -796,6 +827,33 @@ private fun SportsContent(
         )
     }
 
+    highlightSpendConfirmation?.let { request ->
+        AlertDialog(
+            onDismissRequest = { highlightSpendConfirmation = null },
+            containerColor = LsColor.Card,
+            title = { Text("Confirm point spend", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("Downloading ${request.highlight.title} costs ${PointsRules.HIGHLIGHT_ACTION} points. Your balance is ${pointsWallet.balance}. Continue?", color = LsColor.TextDim, fontFamily = BodyFont) },
+            confirmButton = {
+                AppButton("Spend ${PointsRules.HIGHLIGHT_ACTION} points", {
+                    highlightSpendConfirmation = null
+                    if (DownloadConditions.isMetered(context)) confirmHighlightDownload = request
+                    else enqueueHighlightDownload(context, request.highlight, request.server, onInsufficientPoints = { highlightPointsMessage = it }) { charged, balance -> highlightSpendReceipt = charged to balance }
+                })
+            },
+            dismissButton = { AppButton("Cancel", { highlightSpendConfirmation = null }, variant = AppButtonVariant.Secondary) },
+        )
+    }
+
+    highlightSpendReceipt?.let { (spent, balance) ->
+        AlertDialog(
+            onDismissRequest = { highlightSpendReceipt = null },
+            containerColor = LsColor.Card,
+            title = { Text("Points deducted", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("$spent points deducted. Remaining balance: $balance points.", color = LsColor.TextDim, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Close", { highlightSpendReceipt = null }) },
+        )
+    }
+
     confirmHighlightDownload?.let { request ->
         AlertDialog(
             onDismissRequest = { confirmHighlightDownload = null },
@@ -805,7 +863,7 @@ private fun SportsContent(
             confirmButton = {
                 AppButton("Download", {
                     confirmHighlightDownload = null
-                    enqueueHighlightDownload(context, request.highlight, request.server) { highlightPointsMessage = it }
+                    enqueueHighlightDownload(context, request.highlight, request.server, onInsufficientPoints = { highlightPointsMessage = it }) { charged, balance -> highlightSpendReceipt = charged to balance }
                 })
             },
             dismissButton = {
@@ -824,9 +882,15 @@ private fun enqueueHighlightDownload(
     highlight: Highlight,
     server: StreamServer? = null,
     onInsufficientPoints: (String) -> Unit = {},
+    onCharged: (Int, Int) -> Unit = { _, _ -> },
 ) {
     when (val result = DownloadManager.downloadHighlight(context, highlight, server)) {
-        is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+        is EnqueueResult.Started -> {
+            Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+            if (result.chargedPoints > 0 && result.balanceAfter != null) {
+                onCharged(result.chargedPoints, result.balanceAfter)
+            }
+        }
         is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
         is EnqueueResult.Rejected -> {
             if (result.reason.contains("Not enough points")) onInsufficientPoints(result.reason)
@@ -874,21 +938,25 @@ private fun selectTarget(
 @Composable
 private fun HomeHeader(onSettings: () -> Unit, onDownloads: () -> Unit, onPoints: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppLogoMark(size = 44.dp)
-            Column {
-                Text("LINK STREAMZ", color = LsColor.Text, fontFamily = DisplayFont, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.96.sp)
-                Text("Your Home For Streams", color = LsColor.TextDim, fontFamily = MonoFont, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp), letterSpacing = .4.sp)
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AppLogoMark(size = 40.dp)
+            Column(Modifier.weight(1f)) {
+                Text("LINK STREAMZ", color = LsColor.Text, fontFamily = DisplayFont, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Your Home For Streams", color = LsColor.TextDim, fontFamily = MonoFont, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp), letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIconButton(Icons.Default.Settings, "Settings", onSettings)
-            AppIconButton(Icons.Default.Toll, "Points", onPoints, tint = LsColor.Accent)
             AppIconButton(Icons.Default.Download, "Downloads", onDownloads)
+            AppIconButton(Icons.Default.Toll, "Points", onPoints, tint = LsColor.Accent)
         }
     }
 }

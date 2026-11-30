@@ -100,8 +100,10 @@ class PointsRulesTest {
         val team = Team("Team", "", "T")
         val live = Event("live", "football", "league", "live", null, "", team, team, emptyList())
         val upcoming = Event("soon", "football", "league", "upcoming", null, "", team, team, emptyList())
-        assertEquals(0, PointsRules.playbackCost(EventTarget(live)))
-        assertEquals(20, PointsRules.playbackCost(EventTarget(upcoming)))
+        assertEquals(20, PointsRules.playbackCost(EventTarget(live)))
+        assertEquals(0, PointsRules.playbackCost(EventTarget(upcoming)))
+        val finished = Event("finished", "football", "league", "finished", null, "", team, team, emptyList())
+        assertEquals(0, PointsRules.playbackCost(EventTarget(finished)))
 
         val localMovie = DownloadItem(
             id = "d1", movieId = "m1", title = "Movie", kind = "movie", seriesTitle = null,

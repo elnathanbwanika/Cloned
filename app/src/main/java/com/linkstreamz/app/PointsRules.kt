@@ -26,7 +26,7 @@ object PointsRules {
     fun playbackCost(target: PlayerTarget): Int = when (target) {
         is MovieTarget -> MOVIE_STREAM
         is HighlightTarget -> HIGHLIGHT_ACTION
-        is EventTarget -> if (MatchClock.status(target.event) == "live") LIVE_CHANNEL else EVENT_STREAM
+        is EventTarget -> if (MatchClock.status(target.event) == "live") EVENT_STREAM else LIVE_CHANNEL
         is DownloadedTarget -> when (target.sourceItem?.kind) {
             DownloadManager.KIND_HIGHLIGHT -> HIGHLIGHT_ACTION
             else -> 0

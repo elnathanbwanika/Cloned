@@ -202,8 +202,8 @@ fun PointsScreen(onBack: () -> Unit) {
                     CostLine("Movie download", PointsRules.MOVIE_DOWNLOAD)
                     CostLine("Movie streaming", PointsRules.MOVIE_STREAM)
                     CostLine("Highlight play or download", PointsRules.HIGHLIGHT_ACTION)
-                    CostLine("Non-live event stream", PointsRules.EVENT_STREAM)
-                    CostLine("Live events", PointsRules.LIVE_CHANNEL)
+                    CostLine("Live sports event stream", PointsRules.EVENT_STREAM)
+                    CostLine("Non-live events", PointsRules.LIVE_CHANNEL)
                     CostLine("Live TV", PointsRules.LIVE_CHANNEL)
                 }
             }

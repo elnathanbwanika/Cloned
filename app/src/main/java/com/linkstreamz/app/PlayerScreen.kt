@@ -186,6 +186,12 @@ private val PlayerTarget.playerTvBadge: TvBadgePlacement?
         is DownloadedTarget -> tvBadge?.player
     }
 
+private data class SpendConfirmation(
+    val points: Int,
+    val description: String,
+    val onConfirm: () -> Unit,
+)
+
 private sealed interface PendingDownload {
     data class SingleMovie(val movie: Movie) : PendingDownload
     data class SingleEpisode(val target: EpisodeTarget) : PendingDownload
@@ -220,6 +226,9 @@ fun PlayerScreen(
     LaunchedEffect(Unit) { PointsWallet.init(context) }
     var insufficientPoints by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var insufficientDownloadPoints by remember { mutableStateOf<String?>(null) }
+    var playbackSpendPrompt by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var downloadSpendPrompt by remember { mutableStateOf<SpendConfirmation?>(null) }
+    var spendReceipt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val playbackChargeKey = remember(target) { PointsRules.playbackKey(target) }
     val playbackSessionId = remember(playbackChargeKey) { playbackChargeKey?.let { java.util.UUID.randomUUID().toString() } }
     var chargedPlaybackSession by remember(playbackSessionId) { mutableStateOf<String?>(null) }
@@ -227,6 +236,7 @@ fun PlayerScreen(
     var playbackAuthorized by remember(playbackSessionId) { mutableStateOf(false) }
     var playbackAuthorizationChecked by remember(playbackSessionId) { mutableStateOf(false) }
     var playbackRetryToken by remember(playbackSessionId) { mutableStateOf(0) }
+    var lastInsufficientBalance by remember(playbackSessionId) { mutableIntStateOf(-1) }
 
     val episodeDownloadTarget = target as? EpisodeTarget
     val movieDownloadTarget = target as? MovieTarget
@@ -269,10 +279,15 @@ fun PlayerScreen(
         onDispose { highlight?.let { HighlightOffline.topUp(context, it) } }
     }
 
-    fun enqueueDownload(request: PendingDownload) {
+    fun enqueueDownloadNow(request: PendingDownload) {
         when (request) {
             is PendingDownload.SingleMovie -> when (val result = DownloadManager.downloadMovie(context, request.movie)) {
-                is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                is EnqueueResult.Started -> {
+                    Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                    if (result.chargedPoints > 0 && result.balanceAfter != null) {
+                        spendReceipt = result.chargedPoints to result.balanceAfter
+                    }
+                }
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.Rejected -> {
                     if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
@@ -285,7 +300,12 @@ fun PlayerScreen(
                 request.target.season,
                 request.target.episode,
             )) {
-                is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                is EnqueueResult.Started -> {
+                    Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                    if (result.chargedPoints > 0 && result.balanceAfter != null) {
+                        spendReceipt = result.chargedPoints to result.balanceAfter
+                    }
+                }
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.Rejected -> {
                     if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
@@ -295,7 +315,12 @@ fun PlayerScreen(
             is PendingDownload.Highlight -> when (
                 val result = DownloadManager.downloadHighlight(context, request.highlight, request.server)
             ) {
-                is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                is EnqueueResult.Started -> {
+                    Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                    if (result.chargedPoints > 0 && result.balanceAfter != null) {
+                        spendReceipt = result.chargedPoints to result.balanceAfter
+                    }
+                }
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.Rejected -> {
                     if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
@@ -312,6 +337,22 @@ fun PlayerScreen(
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    fun enqueueDownload(request: PendingDownload) {
+        val cost = when (request) {
+            is PendingDownload.SingleMovie -> PointsRules.MOVIE_DOWNLOAD
+            is PendingDownload.Highlight -> PointsRules.HIGHLIGHT_ACTION
+            else -> 0
+        }
+        if (cost > 0) {
+            val description = when (request) {
+                is PendingDownload.SingleMovie -> "Download movie: ${request.movie.title}"
+                is PendingDownload.Highlight -> "Download highlight: ${request.highlight.title}"
+                else -> "Download"
+            }
+            downloadSpendPrompt = SpendConfirmation(cost, description) { enqueueDownloadNow(request) }
+        } else enqueueDownloadNow(request)
     }
 
     val downloadPermissionLauncher = rememberLauncherForActivityResult(
@@ -806,6 +847,13 @@ fun PlayerScreen(
             return@LaunchedEffect
         }
         if (playbackAuthorized) return@LaunchedEffect
+        if (playbackAuthorizationChecked) {
+            if (lastInsufficientBalance >= 0 && wallet.balance > lastInsufficientBalance) {
+                playbackAuthorizationChecked = false
+                lastInsufficientBalance = -1
+                insufficientPoints = null
+            } else return@LaunchedEffect
+        }
 
         val cost = PointsRules.playbackCost(target)
         val sessionId = playbackSessionId
@@ -826,28 +874,67 @@ fun PlayerScreen(
             is EventTarget -> "Event stream: ${target.title}"
             else -> "Stream"
         }
-        when (val debit = PointsWallet.debit(context, "play:$sessionId", cost, label)) {
-            is DebitResult.Applied, is DebitResult.AlreadyApplied -> {
-                chargedPlaybackSession = sessionId
-                insufficientPoints = null
-                playbackAuthorized = true
-                playbackAuthorizationChecked = true
-            }
-            is DebitResult.Insufficient -> {
-                playbackAuthorized = false
-                playbackAuthorizationChecked = true
-                insufficientPoints = cost to debit.state.balance
-            }
-            DebitResult.Invalid -> {
-                playbackAuthorized = false
-                playbackAuthorizationChecked = true
-                insufficientPoints = cost to wallet.balance
-            }
-        }
+        playbackSpendPrompt = cost to label
+        playbackAuthorizationChecked = true
     }
 
     LaunchedEffect(currentServer, previewMode, bypassTunnel, playbackAuthorized) {
         if (!previewMode && playbackAuthorized) loadStream(currentServer)
+    }
+
+    playbackSpendPrompt?.let { (cost, reason) ->
+        AlertDialog(
+            onDismissRequest = { playbackSpendPrompt = null; onBack() },
+            containerColor = LinkColors.CardBg,
+            title = { Text("Confirm point spend", color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("$reason will cost $cost points. Your current balance is ${wallet.balance}. Continue?", color = LinkColors.MutedText, fontFamily = BodyFont) },
+            confirmButton = {
+                AppButton("Spend $cost points", {
+                    val sessionId = playbackSessionId
+                    if (sessionId != null) when (val result = PointsWallet.debit(context, "play:$sessionId", cost, reason)) {
+                        is DebitResult.Applied -> {
+                            chargedPlaybackSession = sessionId
+                            spendReceipt = cost to result.state.balance
+                            playbackAuthorized = true
+                            playbackSpendPrompt = null
+                        }
+                        is DebitResult.AlreadyApplied -> {
+                            chargedPlaybackSession = sessionId
+                            playbackAuthorized = true
+                            playbackSpendPrompt = null
+                        }
+                        is DebitResult.Insufficient -> {
+                            lastInsufficientBalance = result.state.balance
+                            playbackSpendPrompt = null
+                            insufficientPoints = cost to result.state.balance
+                        }
+                        DebitResult.Invalid -> playbackSpendPrompt = null
+                    }
+                })
+            },
+            dismissButton = { AppButton("Cancel", { playbackSpendPrompt = null; onBack() }, variant = AppButtonVariant.Secondary) },
+        )
+    }
+
+    downloadSpendPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { downloadSpendPrompt = null },
+            containerColor = LinkColors.CardBg,
+            title = { Text("Confirm point spend", color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("${prompt.description} will cost ${prompt.points} points. Your current balance is ${wallet.balance}. Continue?", color = LinkColors.MutedText, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Spend ${prompt.points} points", { downloadSpendPrompt = null; prompt.onConfirm() }) },
+            dismissButton = { AppButton("Cancel", { downloadSpendPrompt = null }, variant = AppButtonVariant.Secondary) },
+        )
+    }
+
+    spendReceipt?.let { (spent, balance) ->
+        AlertDialog(
+            onDismissRequest = { spendReceipt = null },
+            containerColor = LinkColors.CardBg,
+            title = { Text("Points deducted", color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("$spent points deducted. Remaining balance: $balance points.", color = LinkColors.MutedText, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Close", { spendReceipt = null }) },
+        )
     }
 
     insufficientDownloadPoints?.let { reason ->

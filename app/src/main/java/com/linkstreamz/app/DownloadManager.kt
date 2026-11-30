@@ -14,7 +14,7 @@ import java.io.File
 import java.util.UUID
 
 sealed class EnqueueResult {
-    data class Started(val item: DownloadItem) : EnqueueResult()
+    data class Started(val item: DownloadItem, val chargedPoints: Int = 0, val balanceAfter: Int? = null) : EnqueueResult()
     data class AlreadyExists(val item: DownloadItem) : EnqueueResult()
     data class Rejected(val reason: String) : EnqueueResult()
 }
@@ -111,10 +111,11 @@ object DownloadManager {
             return if (raced != null) EnqueueResult.AlreadyExists(raced)
             else EnqueueResult.Rejected("Could not create the download")
         }
-        when (val debit = PointsWallet.debit(
+        val downloadCost = PointsRules.downloadCost("movie")
+        val walletAfterCharge = when (val debit = PointsWallet.debit(
             context,
             transactionId = "download:${item.id}",
-            points = PointsRules.downloadCost("movie"),
+            points = downloadCost,
             reason = "Movie download: ${movie.title}",
         )) {
             is DebitResult.Insufficient -> {
@@ -127,11 +128,12 @@ object DownloadManager {
                 refresh()
                 return EnqueueResult.Rejected("Could not charge points for this download")
             }
-            else -> Unit
+            is DebitResult.Applied -> debit.state.balance
+            is DebitResult.AlreadyApplied -> debit.state.balance
         }
         refresh()
         startService(context, DownloadService.ACTION_START)
-        return EnqueueResult.Started(item)
+        return EnqueueResult.Started(item, downloadCost, walletAfterCharge)
     }
 
     /**
@@ -195,10 +197,11 @@ object DownloadManager {
             return if (raced != null) EnqueueResult.AlreadyExists(raced)
             else EnqueueResult.Rejected("Could not create the download")
         }
-        when (val debit = PointsWallet.debit(
+        val downloadCost = PointsRules.downloadCost(KIND_HIGHLIGHT)
+        val walletAfterCharge = when (val debit = PointsWallet.debit(
             context,
             transactionId = "download:${item.id}",
-            points = PointsRules.downloadCost(KIND_HIGHLIGHT),
+            points = downloadCost,
             reason = "Highlight download: ${highlight.title}",
         )) {
             is DebitResult.Insufficient -> {
@@ -211,11 +214,12 @@ object DownloadManager {
                 refresh()
                 return EnqueueResult.Rejected("Could not charge points for this download")
             }
-            else -> Unit
+            is DebitResult.Applied -> debit.state.balance
+            is DebitResult.AlreadyApplied -> debit.state.balance
         }
         refresh()
         startService(context, DownloadService.ACTION_START)
-        return EnqueueResult.Started(item)
+        return EnqueueResult.Started(item, downloadCost, walletAfterCharge)
     }
 
     fun downloadEpisode(
