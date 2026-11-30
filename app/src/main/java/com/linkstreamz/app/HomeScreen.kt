@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 
 import android.widget.Toast
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler

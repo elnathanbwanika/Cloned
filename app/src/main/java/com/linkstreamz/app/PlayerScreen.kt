@@ -713,7 +713,7 @@ fun PlayerScreen(
             ytExtractStream = null
             isExtracting = false
             engine.loadStream(
-                stream = stream,
+                server = stream,
                 isCustom = isCustom,
                 autoplay = settings.autoplay,
                 bypassTunnel = bypassTunnel,

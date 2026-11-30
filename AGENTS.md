@@ -18,6 +18,7 @@
 - OkHttp `HttpUrl` exposes `scheme` (not `protocol`) and a nullable `fragment`; use `parsed.scheme` and `parsed.fragment.isNullOrEmpty()` in URL helpers.
 - `DirectFileUrls.exact()` is STRICT and only for download requests. Playback must use `DirectFileUrls.forPlayback()`, which returns the source unchanged: downloaded movies arrive as local `file://` / `content://` URIs and validating them as HTTP crashes with `IllegalArgumentException: Invalid HTTP(S) URL`.
 - Playback uses `DefaultMediaSourceFactory` for ALL modes (muxed/split/audio-only). It auto-detects HLS/DASH and falls back to progressive for direct files (`.mp4`/`.mkv`/extension-less/octet-stream). Do NOT force `ProgressiveMediaSource` for every source — that broke ordinary HLS streams. Seeking relies on the server's HTTP Range support.
+- `PlayerEngine.loadStream`'s first parameter is named `server` (a `StreamServer`), plus an optional `cacheKey`; call it with named arguments (`server = stream, cacheKey = ...`). `stream = ...` fails to compile.
 - Every player error goes through `triggerFallback` (retry current server → next server → themed error card). Never short-circuit on codec/container errors by setting `allServersFailed`; that abandons streams that could have played on another server.
 - `PlaybackErrorMessage` maps Media3 error codes to short, URL-free themed messages for the existing player error overlay + Retry button. Never put raw exception messages or URLs into player errors.
 

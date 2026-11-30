@@ -113,8 +113,6 @@ object HighlightOffline {
                     CacheWriter(
                         downloadDataSource,
                         DataSpec(Uri.parse(DirectFileUrls.forPlayback(url))),
-                        null,
-                        null,
                     ).cache()
                 } finally {
                     runCatching { downloadDataSource.close() }
