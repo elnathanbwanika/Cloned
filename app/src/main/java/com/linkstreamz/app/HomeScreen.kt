@@ -671,18 +671,30 @@ private fun SportsContent(
     // Highlight downloads: the card carries the action, so the state lives here.
     val context = LocalContext.current
     val downloads by DownloadManager.items.collectAsState()
-    var confirmHighlightDownload by remember { mutableStateOf<Highlight?>(null) }
+    var pickerHighlight by remember { mutableStateOf<Highlight?>(null) }
+    var confirmHighlightDownload by remember { mutableStateOf<HighlightDownloadRequest?>(null) }
+
+    fun proceedHighlightDownload(highlight: Highlight, server: StreamServer?) {
+        if (DownloadConditions.isMetered(context)) {
+            confirmHighlightDownload = HighlightDownloadRequest(highlight, server)
+            return
+        }
+        enqueueHighlightDownload(context, highlight, server)
+    }
 
     fun startHighlightDownload(highlight: Highlight) {
         if (DownloadConditions.hasLowStorage(context)) {
             Toast.makeText(context, DownloadConditions.LOW_STORAGE_MESSAGE, Toast.LENGTH_LONG).show()
             return
         }
-        if (DownloadConditions.isMetered(context)) {
-            confirmHighlightDownload = highlight
-            return
+        val servers = DownloadSupport.downloadableHighlightServers(highlight)
+        when {
+            servers.isEmpty() ->
+                Toast.makeText(context, "Download not available for this highlight", Toast.LENGTH_SHORT).show()
+            // Several mirrors: let the user pick before anything starts.
+            servers.size > 1 -> pickerHighlight = highlight
+            else -> proceedHighlightDownload(highlight, servers.first())
         }
-        enqueueHighlightDownload(context, highlight)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -739,7 +751,18 @@ private fun SportsContent(
         }
     }
 
-    confirmHighlightDownload?.let { highlight ->
+    pickerHighlight?.let { highlight ->
+        HighlightServerPickerDialog(
+            servers = DownloadSupport.downloadableHighlightServers(highlight),
+            onDismiss = { pickerHighlight = null },
+            onPick = { server ->
+                pickerHighlight = null
+                proceedHighlightDownload(highlight, server)
+            },
+        )
+    }
+
+    confirmHighlightDownload?.let { request ->
         AlertDialog(
             onDismissRequest = { confirmHighlightDownload = null },
             containerColor = LsColor.Card,
@@ -748,7 +771,7 @@ private fun SportsContent(
             confirmButton = {
                 AppButton("Download", {
                     confirmHighlightDownload = null
-                    enqueueHighlightDownload(context, highlight)
+                    enqueueHighlightDownload(context, request.highlight, request.server)
                 })
             },
             dismissButton = {
@@ -758,9 +781,16 @@ private fun SportsContent(
     }
 }
 
+/** A highlight download waiting on the metered-connection confirmation. */
+private data class HighlightDownloadRequest(val highlight: Highlight, val server: StreamServer?)
+
 /** Saves a highlight from a card action, reporting the outcome to the user. */
-private fun enqueueHighlightDownload(context: Context, highlight: Highlight) {
-    when (val result = DownloadManager.downloadHighlight(context, highlight)) {
+private fun enqueueHighlightDownload(
+    context: Context,
+    highlight: Highlight,
+    server: StreamServer? = null,
+) {
+    when (val result = DownloadManager.downloadHighlight(context, highlight, server)) {
         is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
         is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
         is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()

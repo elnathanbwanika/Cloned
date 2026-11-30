@@ -190,7 +190,10 @@ private sealed interface PendingDownload {
     data class SingleMovie(val movie: Movie) : PendingDownload
     data class SingleEpisode(val target: EpisodeTarget) : PendingDownload
     data class WholeSeason(val target: EpisodeTarget) : PendingDownload
-    data class Highlight(val highlight: com.linkstreamz.app.Highlight) : PendingDownload
+    data class Highlight(
+        val highlight: com.linkstreamz.app.Highlight,
+        val server: StreamServer? = null,
+    ) : PendingDownload
 }
 
 // Auto-hide delay for overlay controls (in milliseconds)
@@ -271,7 +274,9 @@ fun PlayerScreen(
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
             }
-            is PendingDownload.Highlight -> when (val result = DownloadManager.downloadHighlight(context, request.highlight)) {
+            is PendingDownload.Highlight -> when (
+                val result = DownloadManager.downloadHighlight(context, request.highlight, request.server)
+            ) {
                 is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
@@ -328,6 +333,19 @@ fun PlayerScreen(
             mobileConfirmDownload = request
         } else {
             requestDownloadPermissions(request)
+        }
+    }
+
+    var pickerHighlight by remember { mutableStateOf<com.linkstreamz.app.Highlight?>(null) }
+
+    /** Highlights can mirror the same clip: ask which server before enqueuing. */
+    fun startHighlightDownload(highlight: com.linkstreamz.app.Highlight) {
+        val servers = DownloadSupport.downloadableHighlightServers(highlight)
+        when {
+            servers.isEmpty() ->
+                Toast.makeText(context, "Download not available for this highlight", Toast.LENGTH_SHORT).show()
+            servers.size > 1 -> pickerHighlight = highlight
+            else -> requestDownload(PendingDownload.Highlight(highlight, servers.first()))
         }
     }
 
@@ -968,7 +986,7 @@ fun PlayerScreen(
                     onDownload = when {
                         highlightTarget != null &&
                             DownloadSupport.canDownloadHighlight(highlightTarget.highlight) ->
-                            ({ requestDownload(PendingDownload.Highlight(highlightTarget.highlight)) })
+                            ({ startHighlightDownload(highlightTarget.highlight) })
                         movieDownloadTarget != null &&
                             DownloadSupport.canDownload(movieDownloadTarget.movie) ->
                             ({ requestDownload(PendingDownload.SingleMovie(movieDownloadTarget.movie)) })
@@ -1192,6 +1210,17 @@ fun PlayerScreen(
                 )
             }
         }
+    }
+
+    pickerHighlight?.let { highlight ->
+        HighlightServerPickerDialog(
+            servers = DownloadSupport.downloadableHighlightServers(highlight),
+            onDismiss = { pickerHighlight = null },
+            onPick = { server ->
+                pickerHighlight = null
+                requestDownload(PendingDownload.Highlight(highlight, server))
+            },
+        )
     }
 
     mobileConfirmDownload?.let { request ->

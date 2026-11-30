@@ -225,7 +225,30 @@ object DownloadSupport {
      */
     fun canDownloadHighlight(highlight: Highlight): Boolean = downloadUrl(highlight) != null
 
-    fun downloadUrl(highlight: Highlight): String? = bestDownloadUrl(highlight.servers, "")
+    /**
+     * The servers a highlight can actually be downloaded from: direct files only,
+     * de-duplicated by resolved URL, recommended first. A highlight often carries
+     * several mirrors, so the caller lets the user choose among these.
+     */
+    fun downloadableHighlightServers(highlight: Highlight): List<StreamServer> {
+        val seen = LinkedHashSet<String>()
+        return highlight.servers
+            .mapNotNull { server ->
+                val url = (server.url ?: server.videoUrl)?.takeIf(::canDownloadUrl)
+                if (url == null || !seen.add(url)) null else server to url
+            }
+            // Stable sort: recommended mirrors first, feed order otherwise.
+            .sortedByDescending { (server, _) -> server.recommended }
+            .map { (server, _) -> server }
+    }
+
+    /** Download URL for [highlight], or for the explicitly chosen [server]. */
+    fun downloadUrl(highlight: Highlight, server: StreamServer? = null): String? {
+        if (server != null) return (server.url ?: server.videoUrl)?.takeIf(::canDownloadUrl)
+        return downloadableHighlightServers(highlight)
+            .firstOrNull()
+            ?.let { it.url ?: it.videoUrl }
+    }
 
     private fun bestDownloadUrl(servers: List<StreamServer>, fallback: String): String? {
         val direct = servers.mapNotNull { server ->

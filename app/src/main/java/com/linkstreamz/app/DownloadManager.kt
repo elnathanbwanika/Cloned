@@ -120,10 +120,14 @@ object DownloadManager {
      * Saves a highlight into "Downloads/Link Streamz/Highlights" using the same
      * segmented download pipeline as movies.
      */
-    fun downloadHighlight(context: Context, highlight: Highlight): EnqueueResult {
+    fun downloadHighlight(
+        context: Context,
+        highlight: Highlight,
+        server: StreamServer? = null,
+    ): EnqueueResult {
         init(context)
-        val source = DownloadSupport.downloadUrl(highlight)
-        if (!DownloadSupport.canDownloadHighlight(highlight) || source == null) {
+        val source = DownloadSupport.downloadUrl(highlight, server)
+        if (source == null) {
             return EnqueueResult.Rejected("Download not available for this highlight")
         }
         val key = highlightKey(highlight.id)
