@@ -2,6 +2,8 @@ package com.linkstreamz.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -222,5 +224,42 @@ class HomeCarouselTest {
         )
         assertFalse(slides.any { it is CarouselSlide.TimeLimitedMovie })
         assertEquals(listOf("new-movie-plain"), slides.map { it.key })
+    }
+
+    // ── Sports slide centre slot ─────────────────────────────────────────────
+
+    @Test
+    fun `upcoming slide has no centre label so the kickoff time is not duplicated`() {
+        val upcoming = upcomingEvent("e1", HOUR)
+
+        assertNull(sportsSlideCenterLabel(upcoming, isLive = false, nowMs = NOW))
+        // The footer is still the single place that shows the time.
+        assertEquals("Starts in 1h 0m", startsInText(upcoming.startMs, NOW))
+    }
+
+    @Test
+    fun `live slide keeps the match clock in the centre`() {
+        val live = liveEvent("e1")
+
+        val label = sportsSlideCenterLabel(live, isLive = true, nowMs = NOW)
+        assertNotNull(label)
+        assertEquals("31'", label)
+    }
+
+    @Test
+    fun `live slide falls back to LIVE when the clock is unknown`() {
+        val noClock = Event(
+            id = "e2",
+            sport = "Football",
+            league = "EPL",
+            status = "live",
+            startMs = null,
+            at = "",
+            home = Team("Home", "", "H"),
+            away = Team("Away", "", "A"),
+            servers = emptyList(),
+        )
+
+        assertEquals("LIVE", sportsSlideCenterLabel(noClock, isLive = true, nowMs = NOW))
     }
 }

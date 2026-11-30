@@ -229,6 +229,16 @@ internal fun startsInText(startMs: Long?, nowMs: Long): String {
     return if (hours > 0) "Starts in ${hours}h ${minutes}m" else "Starts in ${minutes}m"
 }
 
+/**
+ * Text for the centre status slot of a sports slide.
+ *
+ * Only a live match has one (the match clock). Upcoming events return null:
+ * their kickoff time is already rendered in the footer, and showing it here as
+ * well printed the same "Starts in ..." / kickoff time twice on one card.
+ */
+internal fun sportsSlideCenterLabel(event: Event, isLive: Boolean, nowMs: Long): String? =
+    if (isLive) MatchClock.eventLabel(event, nowMs) ?: "LIVE" else null
+
 /** Renders one slide. All layouts share [HomeCarouselFrame]. */
 @Composable
 fun HomeCarouselCard(
@@ -306,18 +316,23 @@ private fun SportsSlideCard(
             )
         }
         // Zone 2 - shared match row: fixed 36dp badges, flexible names, fixed status.
+        // The centre slot stays reserved (TeamRow always renders it) but only a
+        // live match fills it, so upcoming kickoff times appear once, in the footer.
+        val centerLabel = sportsSlideCenterLabel(event, isLive, nowMs)
         TeamRow(
             home = event.home,
             away = event.away,
             status = {
-                Text(
-                    if (isLive) (MatchClock.eventLabel(event, nowMs) ?: "LIVE") else when_,
-                    color = LsColor.TextDim,
-                    fontFamily = MonoFont,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (centerLabel != null) {
+                    Text(
+                        centerLabel,
+                        color = LsColor.TextDim,
+                        fontFamily = MonoFont,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             },
         )
         // Zone 3 - countdown, plus the CTA for live events only
