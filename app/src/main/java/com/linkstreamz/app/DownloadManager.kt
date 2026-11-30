@@ -130,7 +130,8 @@ object DownloadManager {
                 return EnqueueResult.Rejected("Could not charge points for this download")
             }
             is DebitResult.Applied -> downloadCost to debit.state.balance
-            is DebitResult.AlreadyApplied, is DebitResult.CooldownActive -> 0 to debit.state.balance
+            is DebitResult.AlreadyApplied -> 0 to debit.state.balance
+            is DebitResult.CooldownActive -> 0 to debit.state.balance
         }
         refresh()
         startService(context, DownloadService.ACTION_START)
@@ -217,7 +218,8 @@ object DownloadManager {
                 return EnqueueResult.Rejected("Could not charge points for this download")
             }
             is DebitResult.Applied -> downloadCost to debit.state.balance
-            is DebitResult.AlreadyApplied, is DebitResult.CooldownActive -> 0 to debit.state.balance
+            is DebitResult.AlreadyApplied -> 0 to debit.state.balance
+            is DebitResult.CooldownActive -> 0 to debit.state.balance
         }
         refresh()
         startService(context, DownloadService.ACTION_START)
