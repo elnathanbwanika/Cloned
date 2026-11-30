@@ -1512,6 +1512,24 @@ private fun PlayerBar(
         Column(Modifier.weight(1f)) {
             Text(target.title.uppercase(), color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(target.subtitle.uppercase(), color = LinkColors.MutedText, fontFamily = MonoFont, fontSize = 11.sp, letterSpacing = .5.sp, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (target is HighlightTarget) {
+                val footerNow = rememberServerNow()
+                val footer = remember(target, footerNow) {
+                    HighlightFooterFormatter.format(
+                        target.highlight.playedAt,
+                        target.highlight.season,
+                        footerNow,
+                    )
+                }
+                footer.line?.let { line ->
+                    Box(Modifier.padding(top = 4.dp)) {
+                        CardFooterText(
+                            text = line,
+                            contentDescription = footer.contentDescription,
+                        )
+                    }
+                }
+            }
             if (offline) {
                 Text(
                     "OFFLINE",

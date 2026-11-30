@@ -13,6 +13,11 @@
 - Engine publishes every 250 ms from the **sum of all segment counters** (not the stale post-download aggregate) with a ~3 s moving speed average; `AppUpdateNotificationService` observes the same state and posts at most once per second. The old bug was `downloadSegmented()` incrementing `SegmentState.done` while `publish()` read a separate `downloaded` AtomicLong that was only set at the end.
 - Completion hand-off lives in `AppUpdateCompletionController`: foreground launches the system installer immediately; background leaves only the "Tap to install" notification. A handled-file marker prevents duplicate launches after recomposition.
 
+## Highlight footer
+- `Highlight.playedAt`/`season` are raw optional strings from `content.json`; `HighlightFooterFormatter` (EAT, UTC+3) parses them tolerantly and formats `date · relative · Season x`. Never throw on bad dates — return no footer instead.
+- `minSdk` is 24 with no core-library desugaring, so use `java.util.Calendar`/`SimpleDateFormat` here, not `java.time`.
+- `CardFooterText` in `Cards.kt` is the single footer style shared by Upcoming and Highlight cards. `rememberServerNow()` refreshes on ON_RESUME and at EAT midnight.
+
 ## Direct bucket files
 - Admin-console URLs are passed through unchanged. `DirectFileUrls.exact()` validates with OkHttp but returns the original string, so `%20`, `%5B`, `%5D` and parentheses are never decoded or double-encoded. `DownloadService` uses it for probe, segment and single-stream requests.
 - OkHttp `HttpUrl` exposes `scheme` (not `protocol`) and a nullable `fragment`; use `parsed.scheme` and `parsed.fragment.isNullOrEmpty()` in URL helpers.

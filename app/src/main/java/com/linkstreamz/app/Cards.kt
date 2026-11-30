@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,15 +122,10 @@ fun EventCard(
             if (status == "upcoming") {
                 val date = displayWhen(event.startMs)
                 val countdown = countdownText(event.startMs, effectiveNow)
-                Text(
+                CardFooterText(
                     listOf(date, countdown?.let { "Starts in $it" })
                         .filter { !it.isNullOrBlank() }
                         .joinToString(" · "),
-                    color = LinkColors.OrangePrimary,
-                    fontFamily = MonoFont,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -142,6 +139,10 @@ fun HighlightCard(
     download: DownloadItem? = null,
     onDownload: (() -> Unit)? = null,
 ) {
+    val footerNow = rememberServerNow()
+    val footer = remember(highlight.playedAt, highlight.season, footerNow) {
+        HighlightFooterFormatter.format(highlight.playedAt, highlight.season, footerNow)
+    }
     CardFrame(onClick = onClick) {
         CardLeague(
             icon = { SportIcon(highlight.sport) },
@@ -162,8 +163,14 @@ fun HighlightCard(
                 )
             },
         )
-        // Empty footer slot keeps highlight cards the same height as events.
-        CardFooter { }
+        // Same footer component and style as Upcoming cards. Rendered only when
+        // there is something to show, so a highlight without metadata has no
+        // empty gap and keeps its natural height.
+        footer.line?.let { line ->
+            CardFooter {
+                CardFooterText(line, contentDescription = footer.contentDescription)
+            }
+        }
     }
 }
 
@@ -299,6 +306,25 @@ private fun CardLeague(
         )
         trailing?.invoke()
     }
+}
+
+/**
+ * The one footer text style shared by Upcoming and Highlight cards, so their
+ * typography can never drift apart.
+ */
+@Composable
+internal fun CardFooterText(text: String, contentDescription: String? = null) {
+    Text(
+        text = text,
+        color = LinkColors.OrangePrimary,
+        fontFamily = MonoFont,
+        fontSize = 10.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = contentDescription?.let { description ->
+            Modifier.semantics { this.contentDescription = description }
+        } ?: Modifier,
+    )
 }
 
 /** Centred footer line; its content is supplied by each card type. */

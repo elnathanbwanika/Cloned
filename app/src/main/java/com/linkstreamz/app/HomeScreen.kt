@@ -705,7 +705,13 @@ private fun SportsContent(
     onOpenPoints: () -> Unit,
 ) {
     val events = (state as? FeedState.Ready)?.feed?.events.orEmpty()
-    val highlights = (state as? FeedState.Ready)?.feed?.highlights.orEmpty()
+    // Highlights are ordered by playedAt (newest first); undated ones keep the
+    // server order and sit at the end.
+    val highlights = remember(state) {
+        HighlightFooterFormatter.newestFirst(
+            (state as? FeedState.Ready)?.feed?.highlights.orEmpty(),
+        )
+    }
     // Counts only need minute-level accuracy; a 10 s tick would rebuild the tab
     // row (and every card below it) for no visible change.
     val countsNowMs by produceState(ServerClock.now(), events, highlights) {

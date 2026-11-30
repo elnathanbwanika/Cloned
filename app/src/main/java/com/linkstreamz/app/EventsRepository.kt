@@ -122,6 +122,12 @@ data class Highlight(
     val servers: List<StreamServer>,
     val tvBadge: TvBadge? = null,
     val sport: String = "",
+    /** Optional raw admin-console match date (YYYY-MM-DD, East Africa Time). */
+    val playedAt: String? = null,
+    /** Optional free-text season, shown exactly as supplied. */
+    val season: String? = null,
+    /** Position in the server's highlights[] array, used as a stable tie-break. */
+    val feedIndex: Int = 0,
 )
 
 // FEED: Feed now also carries the reference lists parsed from content.json.
@@ -393,6 +399,15 @@ class EventsRepository(private val preview: Boolean = false) {
             sport = obj.pick("sport", "category")?.stringValue()
                 ?.takeIf { it.isNotBlank() }
                 ?: event?.sport.orEmpty(),
+            // FEED: Optional footer metadata. Kept raw; the formatter parses
+            // tolerantly so an invalid date never drops the highlight.
+            playedAt = obj.pick("playedAt", "played_at")?.stringValue()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            season = obj.pick("season")?.stringValue()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            feedIndex = index,
         )
     }
 
