@@ -19,6 +19,24 @@ class PointsRulesTest {
         assertEquals(10, PointsRules.COMPLETED_AD_REWARD)
     }
 
+    @Test fun sameItemCooldownEndsAtTwentyFourHours() {
+        val firstSpend = 1_000L
+        assertTrue(PointsRules.isCooldownActive(firstSpend, firstSpend))
+        assertTrue(PointsRules.isCooldownActive(firstSpend, firstSpend + PointsRules.ITEM_SPEND_COOLDOWN_MS - 1))
+        assertFalse(PointsRules.isCooldownActive(firstSpend, firstSpend + PointsRules.ITEM_SPEND_COOLDOWN_MS))
+        assertFalse(PointsRules.isCooldownActive(null, firstSpend))
+        assertTrue(PointsRules.isCooldownActive(firstSpend, firstSpend - 1))
+    }
+
+    @Test fun cooldownKeysAreSharedAcrossPlaybackAndDownloadKinds() {
+        assertEquals("movie:movie-1", PointsRules.movieCooldownKey("movie-1"))
+        assertEquals("highlight:h1", PointsRules.highlightCooldownKey("h1"))
+        assertEquals(PointsRules.highlightCooldownKey("h1"), PointsRules.playbackKey(HighlightTarget(
+            Highlight("h1", null, "Highlight", "1:00", null, null, null, null, emptyList())
+        )))
+        assertEquals("event:event-1", PointsRules.eventCooldownKey("event-1"))
+    }
+
     @Test fun affordabilityRejectsNegativeCostsAndInsufficientBalance() {
         assertTrue(PointsRules.canAfford(10, 10))
         assertFalse(PointsRules.canAfford(9, 10))

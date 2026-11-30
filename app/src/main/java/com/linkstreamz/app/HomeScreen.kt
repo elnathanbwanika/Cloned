@@ -193,7 +193,9 @@ fun HomeScreen(
             Toast.makeText(context, DownloadConditions.LOW_STORAGE_MESSAGE, Toast.LENGTH_LONG).show()
             return
         }
-        movieSpendConfirmation = movie
+        val cooldownKey = PointsRules.movieCooldownKey(movie.id)
+        if (PointsWallet.isCooldownActive(context, cooldownKey)) continueMovieDownload(movie)
+        else movieSpendConfirmation = movie
     }
 
     // FEED: Reload when the app returns to the foreground. If a previous Ready
@@ -316,7 +318,7 @@ fun HomeScreen(
             onDismissRequest = { movieSpendConfirmation = null },
             containerColor = LsColor.Card,
             title = { Text("Confirm point spend", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
-            text = { Text("Downloading ${movie.title} costs ${PointsRules.MOVIE_DOWNLOAD} points. Your balance is ${pointsWallet.balance}. Continue?", color = LsColor.TextDim, fontFamily = BodyFont) },
+            text = { Text("Downloading ${movie.title} costs ${PointsRules.MOVIE_DOWNLOAD} points. Your balance is ${pointsWallet.balance}. This item won't cost points again for 24 hours. Continue?", color = LsColor.TextDim, fontFamily = BodyFont) },
             confirmButton = { AppButton("Spend ${PointsRules.MOVIE_DOWNLOAD} points", { movieSpendConfirmation = null; continueMovieDownload(movie) }) },
             dismissButton = { AppButton("Cancel", { movieSpendConfirmation = null }, variant = AppButtonVariant.Secondary) },
         )
@@ -733,7 +735,19 @@ private fun SportsContent(
     var highlightSpendReceipt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     fun proceedHighlightDownload(highlight: Highlight, server: StreamServer?) {
-        highlightSpendConfirmation = HighlightDownloadRequest(highlight, server)
+        val cooldownKey = PointsRules.highlightCooldownKey(highlight.id)
+        if (PointsWallet.isCooldownActive(context, cooldownKey)) {
+            if (DownloadConditions.isMetered(context)) {
+                confirmHighlightDownload = HighlightDownloadRequest(highlight, server)
+            } else {
+                enqueueHighlightDownload(
+                    context, highlight, server,
+                    onInsufficientPoints = { highlightPointsMessage = it },
+                ) { charged, balance -> highlightSpendReceipt = charged to balance }
+            }
+        } else {
+            highlightSpendConfirmation = HighlightDownloadRequest(highlight, server)
+        }
     }
 
     fun startHighlightDownload(highlight: Highlight) {
@@ -832,7 +846,7 @@ private fun SportsContent(
             onDismissRequest = { highlightSpendConfirmation = null },
             containerColor = LsColor.Card,
             title = { Text("Confirm point spend", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
-            text = { Text("Downloading ${request.highlight.title} costs ${PointsRules.HIGHLIGHT_ACTION} points. Your balance is ${pointsWallet.balance}. Continue?", color = LsColor.TextDim, fontFamily = BodyFont) },
+            text = { Text("Downloading ${request.highlight.title} costs ${PointsRules.HIGHLIGHT_ACTION} points. Your balance is ${pointsWallet.balance}. This item won't cost points again for 24 hours. Continue?", color = LsColor.TextDim, fontFamily = BodyFont) },
             confirmButton = {
                 AppButton("Spend ${PointsRules.HIGHLIGHT_ACTION} points", {
                     highlightSpendConfirmation = null
@@ -943,14 +957,14 @@ private fun HomeHeader(onSettings: () -> Unit, onDownloads: () -> Unit, onPoints
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
-            Modifier.weight(1f),
+            Modifier.weight(1.12f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            AppLogoMark(size = 40.dp)
+            AppLogoMark(size = 38.dp)
             Column(Modifier.weight(1f)) {
-                Text("LINK STREAMZ", color = LsColor.Text, fontFamily = DisplayFont, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Your Home For Streams", color = LsColor.TextDim, fontFamily = MonoFont, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp), letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("LINK STREAMZ", color = LsColor.Text, fontFamily = DisplayFont, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .15.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.fillMaxWidth())
+                Text("Your Home For Streams", color = LsColor.TextDim, fontFamily = MonoFont, fontSize = 7.sp, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {

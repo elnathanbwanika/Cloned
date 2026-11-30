@@ -345,7 +345,12 @@ fun PlayerScreen(
             is PendingDownload.Highlight -> PointsRules.HIGHLIGHT_ACTION
             else -> 0
         }
-        if (cost > 0) {
+        val cooldownKey = when (request) {
+            is PendingDownload.SingleMovie -> PointsRules.movieCooldownKey(request.movie.id)
+            is PendingDownload.Highlight -> PointsRules.highlightCooldownKey(request.highlight.id)
+            else -> null
+        }
+        if (cost > 0 && (cooldownKey == null || !PointsWallet.isCooldownActive(context, cooldownKey))) {
             val description = when (request) {
                 is PendingDownload.SingleMovie -> "Download movie: ${request.movie.title}"
                 is PendingDownload.Highlight -> "Download highlight: ${request.highlight.title}"
@@ -862,7 +867,10 @@ fun PlayerScreen(
             playbackAuthorizationChecked = true
             return@LaunchedEffect
         }
-        if (chargedPlaybackSession == sessionId) {
+        val cooldownKey = PointsRules.playbackKey(target)
+        if (chargedPlaybackSession == sessionId ||
+            (cooldownKey != null && PointsWallet.isCooldownActive(context, cooldownKey))
+        ) {
             playbackAuthorized = true
             playbackAuthorizationChecked = true
             return@LaunchedEffect
@@ -887,18 +895,24 @@ fun PlayerScreen(
             onDismissRequest = { playbackSpendPrompt = null; onBack() },
             containerColor = LinkColors.CardBg,
             title = { Text("Confirm point spend", color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
-            text = { Text("$reason will cost $cost points. Your current balance is ${wallet.balance}. Continue?", color = LinkColors.MutedText, fontFamily = BodyFont) },
+            text = { Text("$reason will cost $cost points. Your current balance is ${wallet.balance}. This item won't cost points again for 24 hours. Continue?", color = LinkColors.MutedText, fontFamily = BodyFont) },
             confirmButton = {
                 AppButton("Spend $cost points", {
                     val sessionId = playbackSessionId
-                    if (sessionId != null) when (val result = PointsWallet.debit(context, "play:$sessionId", cost, reason)) {
+                    if (sessionId != null) when (val result = PointsWallet.debit(
+                        context,
+                        transactionId = "play:$sessionId",
+                        points = cost,
+                        reason = reason,
+                        cooldownKey = PointsRules.playbackKey(target),
+                    )) {
                         is DebitResult.Applied -> {
                             chargedPlaybackSession = sessionId
                             spendReceipt = cost to result.state.balance
                             playbackAuthorized = true
                             playbackSpendPrompt = null
                         }
-                        is DebitResult.AlreadyApplied -> {
+                        is DebitResult.AlreadyApplied, is DebitResult.CooldownActive -> {
                             chargedPlaybackSession = sessionId
                             playbackAuthorized = true
                             playbackSpendPrompt = null

@@ -17,6 +17,7 @@ object PointsWallet {
     private const val KEY_TX_COUNT = "transaction_count"
     private const val TX_PREFIX = "transaction_"
     private const val KEY_PROCESSED_HASHES = "processed_demo_hashes"
+    private const val COOLDOWN_PREFIX = "item_cooldown_"
     private val lock = Any()
     @Volatile private var prefs: SharedPreferences? = null
     private val _state = MutableStateFlow(PointsWalletState("", 0, emptyList()))
@@ -45,18 +46,38 @@ object PointsWallet {
         points: Int,
         reason: String,
         nowMs: Long = System.currentTimeMillis(),
+        cooldownKey: String? = null,
     ): DebitResult = synchronized(lock) {
         val preferences = preferences(context)
         val current = init(context)
         if (transactionId.isBlank() || points <= 0) return DebitResult.Invalid
         if (current.transactions.any { it.id == transactionId }) return DebitResult.AlreadyApplied(current)
+        val cooldownPreferenceKey = cooldownKey?.takeIf { it.isNotBlank() }?.let(::cooldownPreferenceKey)
+        val lastSpentAt = cooldownPreferenceKey?.let { preferences.getLong(it, 0L) }
+        if (PointsRules.isCooldownActive(lastSpentAt, nowMs)) return DebitResult.CooldownActive(current)
         if (!PointsRules.canAfford(current.balance, points)) return DebitResult.Insufficient(current)
-        val tx = PointsTransaction(transactionId, -points, reason, nowMs)
+        val tx = PointsTransaction(transactionId, -points, reason, nowMs, cooldownKey)
         val next = PointsLedger.apply(current.deviceId, current.balance, current.transactions, tx)
             ?: return DebitResult.Invalid
-        if (!persist(preferences, next.copy(deviceId = current.deviceId))) return DebitResult.Invalid
+        val persistCooldown: (SharedPreferences.Editor) -> SharedPreferences.Editor = { editor ->
+            if (cooldownPreferenceKey != null) editor.putLong(cooldownPreferenceKey, nowMs) else editor
+        }
+        if (!persist(preferences, next.copy(deviceId = current.deviceId), persistCooldown)) return DebitResult.Invalid
         DebitResult.Applied(_state.value)
     }
+
+    fun isCooldownActive(
+        context: Context,
+        cooldownKey: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = synchronized(lock) {
+        if (cooldownKey.isBlank()) return@synchronized false
+        val storedAt = preferences(context).getLong(cooldownPreferenceKey(cooldownKey), 0L)
+        PointsRules.isCooldownActive(storedAt, nowMs)
+    }
+
+    private fun cooldownPreferenceKey(cooldownKey: String): String = COOLDOWN_PREFIX +
+        Base64.encodeToString(cooldownKey.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
 
     /** Atomic credit; [reference] can hold an ad id or validated demo hash. */
     fun credit(
@@ -156,6 +177,7 @@ sealed interface DebitResult {
     data class Applied(val state: PointsWalletState) : DebitResult
     data class AlreadyApplied(val state: PointsWalletState) : DebitResult
     data class Insufficient(val state: PointsWalletState) : DebitResult
+    data class CooldownActive(val state: PointsWalletState) : DebitResult
     data object Invalid : DebitResult
 }
 

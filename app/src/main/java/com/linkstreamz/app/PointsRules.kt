@@ -14,6 +14,10 @@ object PointsRules {
     const val COMPLETED_AD_REWARD = 10
     const val POINTS_PER_NEAR = 500
     const val MIN_NEAR = 1
+    const val ITEM_SPEND_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+
+    fun isCooldownActive(lastSpentAtMs: Long?, nowMs: Long): Boolean =
+        lastSpentAtMs != null && (nowMs < lastSpentAtMs || nowMs - lastSpentAtMs < ITEM_SPEND_COOLDOWN_MS)
 
     fun canAfford(balance: Int, cost: Int): Boolean = cost >= 0 && balance >= cost
 
@@ -34,12 +38,16 @@ object PointsRules {
         else -> 0
     }
 
+    fun movieCooldownKey(movieId: String): String = "movie:$movieId"
+    fun highlightCooldownKey(highlightId: String): String = "highlight:$highlightId"
+    fun eventCooldownKey(eventId: String): String = "event:$eventId"
+
     fun playbackKey(target: PlayerTarget): String? = when (target) {
-        is MovieTarget -> "movie:${target.movie.id}"
-        is HighlightTarget -> "highlight:${target.highlight.id}"
-        is EventTarget -> "event:${target.event.id}"
+        is MovieTarget -> movieCooldownKey(target.movie.id)
+        is HighlightTarget -> highlightCooldownKey(target.highlight.id)
+        is EventTarget -> eventCooldownKey(target.event.id)
         is DownloadedTarget -> target.sourceItem?.takeIf { it.kind == DownloadManager.KIND_HIGHLIGHT }
-            ?.let { "highlight:${it.movieId}" }
+            ?.let { highlightCooldownKey(it.movieId.removePrefix("hl-")) }
         else -> null
     }
 

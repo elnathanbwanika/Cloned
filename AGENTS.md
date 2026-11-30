@@ -41,6 +41,9 @@
 - `gradle.properties` must NOT contain `org.gradle.java.home` (it pointed to a local sdkman path and breaks the runner). Keep `org.gradle.jvmargs=-Xmx3g` to avoid OOM.
 - `android-actions/setup-android@v3` FAILS on the runner (tries to install legacy `tools` package → "Failed to find package 'tools'"). Use the preinstalled SDK: set `ANDROID_HOME=/usr/local/lib/android/sdk` and run `yes | sdkmanager --licenses`.
 
+## Points wallet
+- Point-spend cooldowns are persisted in app-private wallet preferences by stable content key (`movie:<id>`, `highlight:<id>`, `event:<id>`), shared between playback and downloads for the same item, and expire after 24 hours. Keep the timestamp commit atomic with the debit; don't derive cooldown solely from the bounded transaction history.
+
 ## Shared controls
 - `AppControls.kt` is the single design system: `AppChip`/`AppTab`, `AppButton` (Primary/Secondary/Text), `AppIconButton`, `AppControlShape`. All use one radius constant `AppCornerRadius` (8.dp, from the Season chip). Never add ad-hoc `Button`, `TextButton`, pill/circle chips or outlined buttons in screens — extend the shared components instead. Standard touch targets are 48dp via `minimumInteractiveComponentSize`.
 - Dense variants: `AppCompactChip` (26dp visual / 32dp touch, orange when selected, TalkBack state) and `AppSegmentedToggle<T>` (28dp, two options). `InlineSearchRow` is the shared collapsing search toolbar: scope chips or title when collapsed, focused field + "x" when expanded, optional `trailing` slot keeps the Movies filter button visible; Back or focus loss while empty collapses it. Both Channels and Movies use it — don't build another search field.
