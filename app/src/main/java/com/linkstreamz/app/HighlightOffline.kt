@@ -110,9 +110,13 @@ object HighlightOffline {
                     .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache))
                     .createDataSourceForDownloading()
                 try {
+                    // The only public constructor takes a CacheDataSource plus an
+                    // optional temp buffer and progress listener; nulls are fine.
                     CacheWriter(
                         downloadDataSource,
                         DataSpec(Uri.parse(DirectFileUrls.forPlayback(url))),
+                        null as ByteArray?,
+                        null as CacheWriter.ProgressListener?,
                     ).cache()
                 } finally {
                     runCatching { downloadDataSource.close() }
