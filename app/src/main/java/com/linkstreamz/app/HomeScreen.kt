@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Toll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,6 +108,8 @@ fun HomeScreen(
     onFocusConsumed: () -> Unit,
     onSettings: () -> Unit,
     onDownloads: () -> Unit = {},
+    onPoints: () -> Unit = {},
+    onOpenPoints: () -> Unit = onPoints,
     onPlayer: (PlayerTarget) -> Unit,
     onOpenMovieDetails: (Movie) -> Unit = { onPlayer(MovieTarget(it)) },
     onOpenSportsTab: (SportsTab) -> Unit = {},
@@ -125,6 +128,7 @@ fun HomeScreen(
     var dialogTarget by remember { mutableStateOf<PlayerTarget?>(null) }
     var pendingDownload by remember { mutableStateOf<Movie?>(null) }
     var mobileConfirmDownload by remember { mutableStateOf<Movie?>(null) }
+    var insufficientDownloadPoints by remember { mutableStateOf<String?>(null) }
     var showDownloadRationale by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -132,7 +136,10 @@ fun HomeScreen(
         when (val result = DownloadManager.downloadMovie(context, movie)) {
             is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
             is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
-            is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+            is EnqueueResult.Rejected -> {
+                if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
+                else Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -233,7 +240,7 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         Column(Modifier.fillMaxSize().appBackground()) {
-            HomeHeader(onSettings, onDownloads)
+            HomeHeader(onSettings, onDownloads, onPoints)
             MainSectionTabs(selected = section, onSelect = onSectionChange)
 
             Box(Modifier.weight(1f)) {
@@ -265,10 +272,11 @@ fun HomeScreen(
                         onDownload = ::requestDownload,
                         onWatchChannel = playChannel,
                         onPlayer = onPlayer,
-                        onDialogTarget = { dialogTarget = it },
-                        onOpenMovieDetails = onOpenMovieDetails,
-                        onOpenSportsTab = onOpenSportsTab,
-                    )
+                         onDialogTarget = { dialogTarget = it },
+                         onOpenMovieDetails = onOpenMovieDetails,
+                         onOpenSportsTab = onOpenSportsTab,
+                         onOpenPoints = onOpenPoints,
+                     )
                 }
             }
         }
@@ -279,6 +287,17 @@ fun HomeScreen(
             target = target,
             onDismiss = { dialogTarget = null },
             onPick = { server -> dialogTarget = null; onPlayer(target.withServer(server)) },
+        )
+    }
+
+    insufficientDownloadPoints?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { insufficientDownloadPoints = null },
+            containerColor = LsColor.Card,
+            title = { Text("Not enough points", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("$reason Earn points or open the points wallet to continue.", color = LsColor.TextDim, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Open points", { insufficientDownloadPoints = null; onOpenPoints() }) },
+            dismissButton = { AppButton("Cancel", { insufficientDownloadPoints = null }, variant = AppButtonVariant.Secondary) },
         )
     }
 
@@ -364,6 +383,7 @@ private fun SectionContent(
     onDialogTarget: (PlayerTarget) -> Unit,
     onOpenMovieDetails: (Movie) -> Unit,
     onOpenSportsTab: (SportsTab) -> Unit,
+    onOpenPoints: () -> Unit,
 ) {
     val context = LocalContext.current
     when (entry) {
@@ -390,6 +410,7 @@ private fun SectionContent(
             onRetry = onRetry,
             onEvent = { selectTarget(EventTarget(it), onPlayer, onDialogTarget, context) },
             onHighlight = { selectTarget(HighlightTarget(it), onPlayer, onDialogTarget, context) },
+            onOpenPoints = onOpenPoints,
         )
 
         MainSection.MOVIES -> {
@@ -648,6 +669,7 @@ private fun SportsContent(
     onRetry: () -> Unit,
     onEvent: (Event) -> Unit,
     onHighlight: (Highlight) -> Unit,
+    onOpenPoints: () -> Unit,
 ) {
     val events = (state as? FeedState.Ready)?.feed?.events.orEmpty()
     val highlights = (state as? FeedState.Ready)?.feed?.highlights.orEmpty()
@@ -673,13 +695,14 @@ private fun SportsContent(
     val downloads by DownloadManager.items.collectAsState()
     var pickerHighlight by remember { mutableStateOf<Highlight?>(null) }
     var confirmHighlightDownload by remember { mutableStateOf<HighlightDownloadRequest?>(null) }
+    var highlightPointsMessage by remember { mutableStateOf<String?>(null) }
 
     fun proceedHighlightDownload(highlight: Highlight, server: StreamServer?) {
         if (DownloadConditions.isMetered(context)) {
             confirmHighlightDownload = HighlightDownloadRequest(highlight, server)
             return
         }
-        enqueueHighlightDownload(context, highlight, server)
+        enqueueHighlightDownload(context, highlight, server) { highlightPointsMessage = it }
     }
 
     fun startHighlightDownload(highlight: Highlight) {
@@ -762,6 +785,17 @@ private fun SportsContent(
         )
     }
 
+    highlightPointsMessage?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { highlightPointsMessage = null },
+            containerColor = LsColor.Card,
+            title = { Text("Not enough points", color = LsColor.Text, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("$reason Earn points or open the points wallet to continue.", color = LsColor.TextDim, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Open points", { highlightPointsMessage = null; onOpenPoints() }) },
+            dismissButton = { AppButton("Cancel", { highlightPointsMessage = null }, variant = AppButtonVariant.Secondary) },
+        )
+    }
+
     confirmHighlightDownload?.let { request ->
         AlertDialog(
             onDismissRequest = { confirmHighlightDownload = null },
@@ -771,7 +805,7 @@ private fun SportsContent(
             confirmButton = {
                 AppButton("Download", {
                     confirmHighlightDownload = null
-                    enqueueHighlightDownload(context, request.highlight, request.server)
+                    enqueueHighlightDownload(context, request.highlight, request.server) { highlightPointsMessage = it }
                 })
             },
             dismissButton = {
@@ -789,11 +823,15 @@ private fun enqueueHighlightDownload(
     context: Context,
     highlight: Highlight,
     server: StreamServer? = null,
+    onInsufficientPoints: (String) -> Unit = {},
 ) {
     when (val result = DownloadManager.downloadHighlight(context, highlight, server)) {
         is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
         is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
-        is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+        is EnqueueResult.Rejected -> {
+            if (result.reason.contains("Not enough points")) onInsufficientPoints(result.reason)
+            else Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+        }
     }
 }
 
@@ -834,7 +872,7 @@ private fun selectTarget(
 }
 
 @Composable
-private fun HomeHeader(onSettings: () -> Unit, onDownloads: () -> Unit) {
+private fun HomeHeader(onSettings: () -> Unit, onDownloads: () -> Unit, onPoints: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -848,8 +886,9 @@ private fun HomeHeader(onSettings: () -> Unit, onDownloads: () -> Unit) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIconButton(Icons.Default.Download, "Downloads", onDownloads)
             AppIconButton(Icons.Default.Settings, "Settings", onSettings)
+            AppIconButton(Icons.Default.Toll, "Points", onPoints, tint = LsColor.Accent)
+            AppIconButton(Icons.Default.Download, "Downloads", onDownloads)
         }
     }
 }

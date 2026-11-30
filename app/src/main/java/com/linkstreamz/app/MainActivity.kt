@@ -647,6 +647,7 @@ class MainActivity : ComponentActivity() {
                                 onFocusConsumed = { focusLimited = false },
                                 onSettings = { navController.navigate(AppRoutes.SETTINGS) },
                                 onDownloads = { navController.navigate(AppRoutes.DOWNLOADS) { launchSingleTop = true } },
+                                onPoints = { navController.navigate(AppRoutes.POINTS) { launchSingleTop = true } },
                                 onPlayer = {
                                     target = it
                                     navController.navigate(AppRoutes.PLAYER)
@@ -663,6 +664,9 @@ class MainActivity : ComponentActivity() {
                                     mainSection = MainSection.SPORTS
                                 },
                             )
+                        }
+                        composable(AppRoutes.POINTS) {
+                            PointsScreen(onBack = { navController.popBackStack() })
                         }
                         composable(AppRoutes.DOWNLOADS) {
                             DownloadsScreen(
@@ -689,6 +693,9 @@ class MainActivity : ComponentActivity() {
                                     onBack = { navController.popBackStack() },
                                     onOpenDownloads = {
                                         navController.navigate(AppRoutes.DOWNLOADS) { launchSingleTop = true }
+                                    },
+                                    onOpenPoints = {
+                                        navController.navigate(AppRoutes.POINTS) { launchSingleTop = true }
                                     },
                                     onTarget = { newTarget ->
                                         if (newTarget.servers.isEmpty()) {

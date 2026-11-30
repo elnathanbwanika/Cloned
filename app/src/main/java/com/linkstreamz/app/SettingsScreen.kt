@@ -20,6 +20,10 @@ package com.linkstreamz.app
 // Dimension tokens → LinkDimens (object, no hard-coded dp anywhere else)
 // ─────────────────────────────────────────────────────────────────────────────
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -39,6 +43,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -46,6 +51,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -206,6 +213,10 @@ fun SettingsScreenContent(
 ) {
     var expandedSection by remember { mutableStateOf(initialExpandedSection) }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pointsWallet by PointsWallet.state.collectAsState()
+    LaunchedEffect(Unit) { PointsWallet.init(context) }
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
     Box(
         modifier = Modifier
@@ -244,6 +255,42 @@ fun SettingsScreenContent(
             item {
                 SettingsHeader()
                 Spacer(Modifier.height(14.dp))
+            }
+
+            item {
+                SettingsSectionCard(
+                    label = "DEVICE WALLET",
+                    summary = "${PointsRules.formatPoints(pointsWallet.balance)} points · local to this installation",
+                    isExpanded = expandedSection == "DEVICE_WALLET",
+                    onToggleExpand = {
+                        expandedSection = if (expandedSection == "DEVICE_WALLET") null else "DEVICE_WALLET"
+                    },
+                ) {
+                    SettingRow(
+                        icon = Icons.Default.Smartphone,
+                        title = "Device ID",
+                        subtitle = "Unique local wallet identifier",
+                    ) {
+                        AppIconButton(Icons.Default.ContentCopy, "Copy device ID", {
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Device ID", pointsWallet.deviceId))
+                            Toast.makeText(context, "Device ID copied", Toast.LENGTH_SHORT).show()
+                        }, enabled = pointsWallet.deviceId.isNotBlank())
+                    }
+                    Text(
+                        pointsWallet.deviceId.ifBlank { "Preparing device ID…" },
+                        color = LinkColors.PrimaryText,
+                        fontFamily = MonoFont,
+                        fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        "Clearing app storage or uninstalling and reinstalling resets this ID and loses locally stored points. In-place app updates keep them.",
+                        color = LinkColors.MutedText,
+                        fontFamily = BodyFont,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
             }
 
             // ── PLAYBACK ─────────────────────────────────────────────────────

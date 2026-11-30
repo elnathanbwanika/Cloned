@@ -19,6 +19,7 @@ object AppRoutes {
     const val DOWNLOADS = "downloads"
     const val PLAYER = "player"
     const val SETTINGS = "settings"
+    const val POINTS = "points"
 
     fun notificationSection(target: String?): MainSection? = when (target) {
         "home" -> MainSection.HOME

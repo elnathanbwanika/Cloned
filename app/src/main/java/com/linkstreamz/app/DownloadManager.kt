@@ -111,6 +111,24 @@ object DownloadManager {
             return if (raced != null) EnqueueResult.AlreadyExists(raced)
             else EnqueueResult.Rejected("Could not create the download")
         }
+        when (val debit = PointsWallet.debit(
+            context,
+            transactionId = "download:${item.id}",
+            points = PointsRules.downloadCost("movie"),
+            reason = "Movie download: ${movie.title}",
+        )) {
+            is DebitResult.Insufficient -> {
+                DownloadStore.delete(item.id)
+                refresh()
+                return EnqueueResult.Rejected("Not enough points. Movie downloads cost ${PointsRules.MOVIE_DOWNLOAD} points.")
+            }
+            DebitResult.Invalid -> {
+                DownloadStore.delete(item.id)
+                refresh()
+                return EnqueueResult.Rejected("Could not charge points for this download")
+            }
+            else -> Unit
+        }
         refresh()
         startService(context, DownloadService.ACTION_START)
         return EnqueueResult.Started(item)
@@ -176,6 +194,24 @@ object DownloadManager {
             val raced = DownloadStore.getByMovieId(key)
             return if (raced != null) EnqueueResult.AlreadyExists(raced)
             else EnqueueResult.Rejected("Could not create the download")
+        }
+        when (val debit = PointsWallet.debit(
+            context,
+            transactionId = "download:${item.id}",
+            points = PointsRules.downloadCost(KIND_HIGHLIGHT),
+            reason = "Highlight download: ${highlight.title}",
+        )) {
+            is DebitResult.Insufficient -> {
+                DownloadStore.delete(item.id)
+                refresh()
+                return EnqueueResult.Rejected("Not enough points. Highlight downloads cost ${PointsRules.HIGHLIGHT_ACTION} points.")
+            }
+            DebitResult.Invalid -> {
+                DownloadStore.delete(item.id)
+                refresh()
+                return EnqueueResult.Rejected("Could not charge points for this download")
+            }
+            else -> Unit
         }
         refresh()
         startService(context, DownloadService.ACTION_START)

@@ -209,12 +209,24 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onTarget: (PlayerTarget) -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onOpenPoints: () -> Unit = {},
     previewMode: Boolean = false,
 ) {
     val context = LocalContext.current
     val activity = context.findActivity()
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val wallet by PointsWallet.state.collectAsState()
+    LaunchedEffect(Unit) { PointsWallet.init(context) }
+    var insufficientPoints by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var insufficientDownloadPoints by remember { mutableStateOf<String?>(null) }
+    val playbackChargeKey = remember(target) { PointsRules.playbackKey(target) }
+    val playbackSessionId = remember(playbackChargeKey) { playbackChargeKey?.let { java.util.UUID.randomUUID().toString() } }
+    var chargedPlaybackSession by remember(playbackSessionId) { mutableStateOf<String?>(null) }
+
+    var playbackAuthorized by remember(playbackSessionId) { mutableStateOf(false) }
+    var playbackAuthorizationChecked by remember(playbackSessionId) { mutableStateOf(false) }
+    var playbackRetryToken by remember(playbackSessionId) { mutableStateOf(0) }
 
     val episodeDownloadTarget = target as? EpisodeTarget
     val movieDownloadTarget = target as? MovieTarget
@@ -262,7 +274,10 @@ fun PlayerScreen(
             is PendingDownload.SingleMovie -> when (val result = DownloadManager.downloadMovie(context, request.movie)) {
                 is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
-                is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                is EnqueueResult.Rejected -> {
+                    if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
+                    else Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                }
             }
             is PendingDownload.SingleEpisode -> when (val result = DownloadManager.downloadEpisode(
                 context,
@@ -272,14 +287,20 @@ fun PlayerScreen(
             )) {
                 is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
-                is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                is EnqueueResult.Rejected -> {
+                    if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
+                    else Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                }
             }
             is PendingDownload.Highlight -> when (
                 val result = DownloadManager.downloadHighlight(context, request.highlight, request.server)
             ) {
                 is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
-                is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                is EnqueueResult.Rejected -> {
+                    if (result.reason.contains("Not enough points")) insufficientDownloadPoints = result.reason
+                    else Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                }
             }
             is PendingDownload.WholeSeason -> {
                 val result = DownloadManager.downloadSeason(context, request.target.series, request.target.season)
@@ -778,8 +799,86 @@ fun PlayerScreen(
     }
 
     // ── Effects ──────────────────────────────────────────────────────────────
-    LaunchedEffect(currentServer, previewMode, bypassTunnel) {
-        if (!previewMode) loadStream(currentServer)
+    LaunchedEffect(playbackSessionId, previewMode, wallet.balance, playbackRetryToken) {
+        if (previewMode) {
+            playbackAuthorized = true
+            playbackAuthorizationChecked = true
+            return@LaunchedEffect
+        }
+        if (playbackAuthorized) return@LaunchedEffect
+
+        val cost = PointsRules.playbackCost(target)
+        val sessionId = playbackSessionId
+        if (cost == 0 || sessionId == null) {
+            playbackAuthorized = true
+            playbackAuthorizationChecked = true
+            return@LaunchedEffect
+        }
+        if (chargedPlaybackSession == sessionId) {
+            playbackAuthorized = true
+            playbackAuthorizationChecked = true
+            return@LaunchedEffect
+        }
+
+        val label = when (target) {
+            is MovieTarget -> "Movie stream: ${target.movie.title}"
+            is HighlightTarget -> "Highlight play: ${target.highlight.title}"
+            is EventTarget -> "Event stream: ${target.title}"
+            else -> "Stream"
+        }
+        when (val debit = PointsWallet.debit(context, "play:$sessionId", cost, label)) {
+            is DebitResult.Applied, is DebitResult.AlreadyApplied -> {
+                chargedPlaybackSession = sessionId
+                insufficientPoints = null
+                playbackAuthorized = true
+                playbackAuthorizationChecked = true
+            }
+            is DebitResult.Insufficient -> {
+                playbackAuthorized = false
+                playbackAuthorizationChecked = true
+                insufficientPoints = cost to debit.state.balance
+            }
+            DebitResult.Invalid -> {
+                playbackAuthorized = false
+                playbackAuthorizationChecked = true
+                insufficientPoints = cost to wallet.balance
+            }
+        }
+    }
+
+    LaunchedEffect(currentServer, previewMode, bypassTunnel, playbackAuthorized) {
+        if (!previewMode && playbackAuthorized) loadStream(currentServer)
+    }
+
+    insufficientDownloadPoints?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { insufficientDownloadPoints = null },
+            containerColor = LinkColors.CardBg,
+            title = { Text("Not enough points", color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("$reason Earn points or open the points wallet to continue.", color = LinkColors.MutedText, fontFamily = BodyFont) },
+            confirmButton = { AppButton("Open points", { insufficientDownloadPoints = null; onOpenPoints() }) },
+            dismissButton = { AppButton("Cancel", { insufficientDownloadPoints = null }, variant = AppButtonVariant.Secondary) },
+        )
+    }
+
+    insufficientPoints?.let { (cost, balance) ->
+        AlertDialog(
+            onDismissRequest = { insufficientPoints = null; onBack() },
+            containerColor = LinkColors.CardBg,
+            title = { Text("Not enough points", color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+            text = { Text("This action costs $cost points. Your balance is $balance. Earn points or open the points wallet to continue.", color = LinkColors.MutedText, fontFamily = BodyFont) },
+            confirmButton = {
+                AppButton("Open points", { onOpenPoints() })
+            },
+            dismissButton = {
+                AppButton("Retry", {
+                    insufficientPoints = null
+                    playbackAuthorizationChecked = false
+                    playbackAuthorized = false
+                    playbackRetryToken++
+                }, variant = AppButtonVariant.Secondary)
+            },
+        )
     }
 
     // YT-EXTRACT: Async extraction — runs when ytExtractId changes (set by loadStream).
