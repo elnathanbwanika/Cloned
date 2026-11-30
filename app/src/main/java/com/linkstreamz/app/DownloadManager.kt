@@ -20,6 +20,18 @@ sealed class EnqueueResult {
 }
 
 object DownloadManager {
+    /**
+     * Kind tag for highlight downloads. Shared with the Downloads screen so a
+     * highlight is never grouped or labelled as a movie.
+     */
+    const val KIND_HIGHLIGHT = "highlight"
+
+    /**
+     * Download key for a highlight. Movies and highlights come from different
+     * feeds and may reuse numeric ids, so the prefix keeps them apart.
+     */
+    fun highlightKey(highlightId: String): String = "hl-$highlightId"
+
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
 
@@ -96,6 +108,68 @@ object DownloadManager {
         )
         if (!DownloadStore.insert(item)) {
             val raced = DownloadStore.getByMovieId(movie.id)
+            return if (raced != null) EnqueueResult.AlreadyExists(raced)
+            else EnqueueResult.Rejected("Could not create the download")
+        }
+        refresh()
+        startService(context, DownloadService.ACTION_START)
+        return EnqueueResult.Started(item)
+    }
+
+    /**
+     * Saves a highlight into "Downloads/Link Streamz/Highlights" using the same
+     * segmented download pipeline as movies.
+     */
+    fun downloadHighlight(context: Context, highlight: Highlight): EnqueueResult {
+        init(context)
+        val source = DownloadSupport.downloadUrl(highlight)
+        if (!DownloadSupport.canDownloadHighlight(highlight) || source == null) {
+            return EnqueueResult.Rejected("Download not available for this highlight")
+        }
+        val key = highlightKey(highlight.id)
+        val existing = DownloadStore.getByMovieId(key)
+        if (existing != null) {
+            if (existing.status == DownloadStatus.FAILED || existing.status == DownloadStatus.PAUSED) {
+                resume(context, existing.id)
+            } else if (existing.isActive) {
+                startService(context, DownloadService.ACTION_START)
+            }
+            return EnqueueResult.AlreadyExists(existing)
+        }
+        if (Build.VERSION.SDK_INT <= 28 &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return EnqueueResult.Rejected("Storage permission is needed to save downloads")
+        }
+
+        val extension = DownloadSupport.extensionFor(source)
+        val now = System.currentTimeMillis()
+        val item = DownloadItem(
+            id = UUID.randomUUID().toString(),
+            movieId = key,
+            title = highlight.title,
+            kind = KIND_HIGHLIGHT,
+            seriesTitle = null,
+            season = null,
+            episode = null,
+            episodeTitle = null,
+            tvBadge = highlight.tvBadge,
+            thumbUrl = highlight.thumb.orEmpty(),
+            videoUrl = source,
+            fileUri = null,
+            fileName = FileNames.singleMovie(highlight.title, extension),
+            relativePath = "Link Streamz/Highlights",
+            mimeType = mimeFor(extension),
+            totalBytes = 0L,
+            downloadedBytes = 0L,
+            status = DownloadStatus.QUEUED,
+            error = null,
+            createdAt = now,
+            updatedAt = now,
+        )
+        if (!DownloadStore.insert(item)) {
+            val raced = DownloadStore.getByMovieId(key)
             return if (raced != null) EnqueueResult.AlreadyExists(raced)
             else EnqueueResult.Rejected("Could not create the download")
         }

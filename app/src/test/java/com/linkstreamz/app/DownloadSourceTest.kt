@@ -137,4 +137,42 @@ class DownloadSourceTest {
             DownloadSupport.downloadUrl(withSeriesServers, noEpisodeServers),
         )
     }
+
+    private fun highlight(servers: List<StreamServer>, id: String = "h1") = Highlight(
+        id = id,
+        eventId = null,
+        title = "Highlight",
+        duration = "",
+        dateMs = null,
+        thumb = null,
+        home = null,
+        away = null,
+        servers = servers,
+    )
+
+    @Test
+    fun highlightUsesRecommendedDirectServer() {
+        val value = highlight(
+            servers = listOf(
+                StreamServer("Server 1", url = "https://cdn.example.com/h1.mp4"),
+                StreamServer("Server 2", url = "https://cdn.example.com/h2.mp4", recommended = true),
+            ),
+        )
+        assertTrue(DownloadSupport.canDownloadHighlight(value))
+        assertEquals("https://cdn.example.com/h2.mp4", DownloadSupport.downloadUrl(value))
+    }
+
+    @Test
+    fun highlightWithoutADirectServerIsNotDownloadable() {
+        val hlsOnly = highlight(
+            servers = listOf(
+                StreamServer("HLS", url = "https://cdn.example.com/master.m3u8", recommended = true),
+            ),
+        )
+        assertFalse(DownloadSupport.canDownloadHighlight(hlsOnly))
+        assertNull(DownloadSupport.downloadUrl(hlsOnly))
+
+        assertFalse(DownloadSupport.canDownloadHighlight(highlight(servers = emptyList())))
+        assertNull(DownloadSupport.downloadUrl(highlight(servers = emptyList())))
+    }
 }

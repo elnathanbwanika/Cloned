@@ -2,7 +2,10 @@ package com.linkstreamz.app
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSink
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -55,6 +58,30 @@ class PlayerEngine(
         httpFactory.setDefaultRequestProperties(requestHeaders)
         AppLogger.d("Engine", "DataSourceFactory headers=${requestHeaders.keys}")
         return DefaultDataSource.Factory(ctx, httpFactory)
+    }
+
+    /**
+     * Wraps [upstream] so every byte that is read is also written to [MediaCache].
+     *
+     * Used only for highlights, to make a replay work offline. Media3's default
+     * cache key factory is kept for BOTH the read path and the write sink: the
+     * sink cannot be given a custom key, so overriding one side would file reads
+     * and writes under different keys and the cache would never hit.
+     *
+     * [CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR] guarantees playback still
+     * works (from the network) if the cache is evicted or unwritable.
+     */
+    private fun offlineCacheFactory(
+        upstream: DataSource.Factory,
+        cacheKey: String,
+    ): DataSource.Factory {
+        val cache = MediaCache.get(context)
+        AppLogger.d("Engine", "Offline cache enabled for ${HighlightOffline.offlineKey(cacheKey)}")
+        return CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(upstream)
+            .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache))
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
@@ -162,6 +189,11 @@ class PlayerEngine(
         isCustom: Boolean = false,
         autoplay: Boolean = true,
         bypassTunnel: Boolean = false,
+        /**
+         * Highlight id whose stream should be cached for offline replay. Null for
+         * every other content type; playback is then byte-for-byte unchanged.
+         */
+        cacheKey: String? = null,
     ) {
         val key = serverKey(server)
         // If we're already loading this exact server, don't cancel and restart — let it finish.
@@ -246,13 +278,22 @@ class PlayerEngine(
                     }
 
                     val dataSourceFactory = createDataSourceFactory(context, server.headers, dataClient)
+                    // Highlights: cache while streaming so a replay needs no network.
+                    // Only direct files qualify — an HLS playlist cannot be completed
+                    // by this cache write path.
+                    val playbackDataSourceFactory =
+                        if (cacheKey != null && HighlightOffline.canCacheOffline(playUrl)) {
+                            offlineCacheFactory(dataSourceFactory, cacheKey)
+                        } else {
+                            dataSourceFactory
+                        }
                     // DefaultMediaSourceFactory auto-detects HLS/DASH/progressive from the
                     // MediaItem and falls back to ProgressiveMediaSource for direct files
                     // (.mp4/.mkv, extension-less, octet-stream). Forcing Progressive for
                     // every source broke ordinary HLS streams, so keep auto-detection.
                     val mediaItem = androidx.media3.common.MediaItem.fromUri(playUrl)
                     val source = DefaultMediaSourceFactory(context)
-                        .setDataSourceFactory(dataSourceFactory)
+                        .setDataSourceFactory(playbackDataSourceFactory)
                         .setLoadErrorHandlingPolicy(PlayerRetryPolicy())
                         .createMediaSource(mediaItem)
 

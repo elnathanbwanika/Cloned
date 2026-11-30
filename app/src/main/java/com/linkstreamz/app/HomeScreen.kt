@@ -667,6 +667,23 @@ private fun SportsContent(
         )
     }
 
+    // Highlight downloads: the card carries the action, so the state lives here.
+    val context = LocalContext.current
+    val downloads by DownloadManager.items.collectAsState()
+    var confirmHighlightDownload by remember { mutableStateOf<Highlight?>(null) }
+
+    fun startHighlightDownload(highlight: Highlight) {
+        if (DownloadConditions.hasLowStorage(context)) {
+            Toast.makeText(context, DownloadConditions.LOW_STORAGE_MESSAGE, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (DownloadConditions.isMetered(context)) {
+            confirmHighlightDownload = highlight
+            return
+        }
+        enqueueHighlightDownload(context, highlight)
+    }
+
     Column(Modifier.fillMaxSize()) {
         SportsSubTabs(selected = selectedTab, counts = counts, onSelect = onSelectTab)
         Box(Modifier.weight(1f)) {
@@ -699,7 +716,18 @@ private fun SportsContent(
                                 ) { item ->
                                     when (item) {
                                         is Event -> EventCard(item) { onEvent(item) }
-                                        is Highlight -> HighlightCard(item) { onHighlight(item) }
+                                        is Highlight -> HighlightCard(
+                                            highlight = item,
+                                            onClick = { onHighlight(item) },
+                                            download = downloads.firstOrNull {
+                                                it.movieId == DownloadManager.highlightKey(item.id)
+                                            },
+                                            onDownload = if (DownloadSupport.canDownloadHighlight(item)) {
+                                                { startHighlightDownload(item) }
+                                            } else {
+                                                null
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -708,6 +736,33 @@ private fun SportsContent(
                 }
             }
         }
+    }
+
+    confirmHighlightDownload?.let { highlight ->
+        AlertDialog(
+            onDismissRequest = { confirmHighlightDownload = null },
+            containerColor = LsColor.Card,
+            title = { Text("Download over mobile data?", color = LsColor.Text, fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = { Text(DownloadConditions.MOBILE_DATA_MESSAGE, color = LinkColors.MutedText) },
+            confirmButton = {
+                AppButton("Download", {
+                    confirmHighlightDownload = null
+                    enqueueHighlightDownload(context, highlight)
+                })
+            },
+            dismissButton = {
+                AppButton("Cancel", { confirmHighlightDownload = null }, variant = AppButtonVariant.Secondary)
+            },
+        )
+    }
+}
+
+/** Saves a highlight from a card action, reporting the outcome to the user. */
+private fun enqueueHighlightDownload(context: Context, highlight: Highlight) {
+    when (val result = DownloadManager.downloadHighlight(context, highlight)) {
+        is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+        is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
+        is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
     }
 }
 

@@ -50,6 +50,7 @@ fun DownloadsScreen(
     val destination = stack.last()
 
     val movies = remember(items) { downloadMovies(items) }
+    val highlights = remember(items) { downloadHighlights(items) }
     val series = remember(items) { downloadSeries(items) }
     val seasonOwner = when (val page = destination) {
         is DownloadsDestination.SeriesPage -> page.series
@@ -117,6 +118,11 @@ fun DownloadsScreen(
                     onClick = { tab = 1 },
                     text = { Text("Series  ${series.size}") },
                 )
+                Tab(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    text = { Text("Highlights  ${highlights.size}") },
+                )
             }
         }
 
@@ -128,6 +134,18 @@ fun DownloadsScreen(
                     } else {
                         DownloadItemList(
                             rows = movies,
+                            onPlay = onPlay,
+                            onPause = { DownloadManager.pause(context, it.id) },
+                            onResume = { DownloadManager.resume(context, it.id) },
+                            onDelete = { confirmDelete = it },
+                        )
+                    }
+                } else if (tab == 2) {
+                    if (highlights.isEmpty()) {
+                        DownloadsEmpty("No downloaded highlights", "Highlights you save appear here.")
+                    } else {
+                        DownloadItemList(
+                            rows = highlights,
                             onPlay = onPlay,
                             onPause = { DownloadManager.pause(context, it.id) },
                             onResume = { DownloadManager.resume(context, it.id) },

@@ -17,7 +17,13 @@ data class DownloadSeason(
 
 /** Standalone movies, newest first. */
 fun downloadMovies(items: List<DownloadItem>): List<DownloadItem> =
-    items.filter { it.kind != "episode" }.sortedByDescending { it.createdAt }
+    items.filter { it.kind != "episode" && it.kind != DownloadManager.KIND_HIGHLIGHT }
+        .sortedByDescending { it.createdAt }
+
+/** Downloaded highlights, newest first. Never mixed into [downloadMovies]. */
+fun downloadHighlights(items: List<DownloadItem>): List<DownloadItem> =
+    items.filter { it.kind == DownloadManager.KIND_HIGHLIGHT }
+        .sortedByDescending { it.createdAt }
 
 /** Downloaded series, newest activity first. */
 fun downloadSeries(items: List<DownloadItem>): List<DownloadSeries> =

@@ -219,6 +219,14 @@ object DownloadSupport {
         if (!series.allowDownload || !episode.allowDownload) null
         else bestDownloadUrl(episode.servers.ifEmpty { series.servers }, episode.videoUrl)
 
+    /**
+     * A highlight is downloadable when it has a direct-file server. Highlights
+     * are clips rather than live streams, so there is no time window to honour.
+     */
+    fun canDownloadHighlight(highlight: Highlight): Boolean = downloadUrl(highlight) != null
+
+    fun downloadUrl(highlight: Highlight): String? = bestDownloadUrl(highlight.servers, "")
+
     private fun bestDownloadUrl(servers: List<StreamServer>, fallback: String): String? {
         val direct = servers.mapNotNull { server ->
             (server.url ?: server.videoUrl)?.takeIf(::canDownloadUrl)

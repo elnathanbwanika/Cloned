@@ -31,6 +31,17 @@ class DownloadGroupsTest {
         assertEquals(listOf("new", "old"), movies.map { it.id })
     }
 
+    @Test fun highlightsAreSeparateFromMovies() {
+        val items = listOf(
+            item("m1", created = 1L),
+            item("h1", DownloadManager.KIND_HIGHLIGHT, created = 2L),
+            item("h2", DownloadManager.KIND_HIGHLIGHT, created = 3L),
+        )
+        assertEquals(listOf("m1"), downloadMovies(items).map { it.id })
+        assertEquals(listOf("h2", "h1"), downloadHighlights(items).map { it.id })
+        assertTrue(downloadHighlights(listOf(item("m1"))).isEmpty())
+    }
+
     @Test fun seriesListHasOneEntryPerSeriesWithCounts() {
         val items = listOf(
             item("a1", "episode", "Mobland", 1, 1, 1L),

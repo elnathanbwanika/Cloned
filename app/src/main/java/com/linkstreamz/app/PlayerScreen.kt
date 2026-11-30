@@ -159,14 +159,14 @@ data class DownloadedTarget(
             return DownloadedTarget(
                 localUri = uri,
                 title = item.title,
-                subtitle = if (item.kind == "episode") {
-                    listOfNotNull(
+                subtitle = when (item.kind) {
+                    "episode" -> listOfNotNull(
                         item.seriesTitle,
                         item.season?.let { "S$it" },
                         item.episode?.let { "E$it" },
                     ).joinToString(" · ")
-                } else {
-                    "Downloaded movie"
+                    DownloadManager.KIND_HIGHLIGHT -> "Downloaded highlight"
+                    else -> "Downloaded movie"
                 },
                 tvBadge = item.tvBadge,
                 sourceItem = item,
@@ -190,6 +190,7 @@ private sealed interface PendingDownload {
     data class SingleMovie(val movie: Movie) : PendingDownload
     data class SingleEpisode(val target: EpisodeTarget) : PendingDownload
     data class WholeSeason(val target: EpisodeTarget) : PendingDownload
+    data class Highlight(val highlight: com.linkstreamz.app.Highlight) : PendingDownload
 }
 
 // Auto-hide delay for overlay controls (in milliseconds)
@@ -214,6 +215,7 @@ fun PlayerScreen(
 
     val episodeDownloadTarget = target as? EpisodeTarget
     val movieDownloadTarget = target as? MovieTarget
+    val highlightTarget = target as? HighlightTarget
     val downloads by DownloadManager.items.collectAsState()
     val currentDownload = remember(downloads, target) {
         when {
@@ -224,12 +226,33 @@ fun PlayerScreen(
                     it.movieId == "ep-${episodeDownloadTarget.series.id}-" +
                         "${episodeDownloadTarget.season.number}-${episodeDownloadTarget.episode.n}"
                 }
+            highlightTarget != null ->
+                downloads.firstOrNull {
+                    it.movieId == DownloadManager.highlightKey(highlightTarget.highlight.id)
+                }
             else -> null
         }
     }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var mobileConfirmDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var showDownloadRationale by remember { mutableStateOf(false) }
+
+    // ── Highlight offline replay ─────────────────────────────────────────────
+    // The stream itself is written to MediaCache while it plays, so this costs
+    // no extra data. On exit, the unwatched spans are fetched so the next play
+    // works in airplane mode.
+    val highlightOfflineUrl = remember(highlightTarget) {
+        highlightTarget?.let { HighlightOffline.sourceUrl(it.highlight) }
+    }
+    val highlightIsOffline = remember(highlightTarget, highlightOfflineUrl) {
+        highlightTarget?.let {
+            HighlightOffline.isFullyCached(context, it.highlight.id, highlightOfflineUrl)
+        } ?: false
+    }
+    DisposableEffect(highlightTarget) {
+        val highlight = highlightTarget?.highlight
+        onDispose { highlight?.let { HighlightOffline.topUp(context, it) } }
+    }
 
     fun enqueueDownload(request: PendingDownload) {
         when (request) {
@@ -244,6 +267,11 @@ fun PlayerScreen(
                 request.target.season,
                 request.target.episode,
             )) {
+                is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+                is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
+                is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+            }
+            is PendingDownload.Highlight -> when (val result = DownloadManager.downloadHighlight(context, request.highlight)) {
                 is EnqueueResult.Started -> Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.AlreadyExists -> Toast.makeText(context, "Already in Downloads", Toast.LENGTH_SHORT).show()
                 is EnqueueResult.Rejected -> Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
@@ -684,7 +712,13 @@ fun PlayerScreen(
             ytExtractId = null
             ytExtractStream = null
             isExtracting = false
-            engine.loadStream(stream, isCustom, settings.autoplay, bypassTunnel)
+            engine.loadStream(
+                stream = stream,
+                isCustom = isCustom,
+                autoplay = settings.autoplay,
+                bypassTunnel = bypassTunnel,
+                cacheKey = highlightTarget?.highlight?.id,
+            )
             engine.player.volume = if (muted) 0f else 1f
         }
     }
@@ -929,8 +963,12 @@ fun PlayerScreen(
                 PlayerBar(
                     target = target,
                     onBack = onBack,
+                    offline = highlightIsOffline,
                     download = currentDownload,
                     onDownload = when {
+                        highlightTarget != null &&
+                            DownloadSupport.canDownloadHighlight(highlightTarget.highlight) ->
+                            ({ requestDownload(PendingDownload.Highlight(highlightTarget.highlight)) })
                         movieDownloadTarget != null &&
                             DownloadSupport.canDownload(movieDownloadTarget.movie) ->
                             ({ requestDownload(PendingDownload.SingleMovie(movieDownloadTarget.movie)) })
@@ -1233,6 +1271,7 @@ fun PlayerScreen(
 private fun PlayerBar(
     target: PlayerTarget,
     onBack: () -> Unit,
+    offline: Boolean = false,
     download: DownloadItem? = null,
     onDownload: (() -> Unit)? = null,
     onPlayDownloaded: (() -> Unit)? = null,
@@ -1244,6 +1283,16 @@ private fun PlayerBar(
         Column(Modifier.weight(1f)) {
             Text(target.title.uppercase(), color = LinkColors.PrimaryText, fontFamily = DisplayFont, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(target.subtitle.uppercase(), color = LinkColors.MutedText, fontFamily = MonoFont, fontSize = 11.sp, letterSpacing = .5.sp, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (offline) {
+                Text(
+                    "OFFLINE",
+                    color = LinkColors.OrangePrimary,
+                    fontFamily = MonoFont,
+                    fontSize = 9.sp,
+                    letterSpacing = .8.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
         when {
             download?.status == DownloadStatus.COMPLETED && onPlayDownloaded != null ->

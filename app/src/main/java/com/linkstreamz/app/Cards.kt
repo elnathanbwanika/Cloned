@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Sports
 import androidx.compose.material.icons.filled.SportsBaseball
 import androidx.compose.material.icons.filled.SportsBasketball
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.SportsTennis
 import androidx.compose.material.icons.filled.SportsVolleyball
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -137,12 +139,16 @@ fun EventCard(
 fun HighlightCard(
     highlight: Highlight,
     onClick: () -> Unit,
+    download: DownloadItem? = null,
+    onDownload: (() -> Unit)? = null,
 ) {
     CardFrame(onClick = onClick) {
         CardLeague(
             icon = { SportIcon(highlight.sport) },
             label = highlight.title,
-            trailing = null,
+            // Kept in the header: the footer is a fixed 16dp line and cannot
+            // host a touch target without changing every card's height.
+            trailing = { HighlightDownloadAction(download = download, onDownload = onDownload) },
         )
         TeamRow(
             home = highlight.home,
@@ -158,6 +164,45 @@ fun HighlightCard(
         )
         // Empty footer slot keeps highlight cards the same height as events.
         CardFooter { }
+    }
+}
+
+/**
+ * Download control for a highlight card.
+ *
+ * Shows a download affordance, in-flight progress, or a "SAVED" marker. The
+ * icon is only drawn when [onDownload] is provided, so a highlight without a
+ * direct-file source simply has no control.
+ */
+@Composable
+private fun HighlightDownloadAction(
+    download: DownloadItem?,
+    onDownload: (() -> Unit)?,
+) {
+    val progress = download?.progress ?: 0f
+    when {
+        download?.status == DownloadStatus.COMPLETED -> Text(
+            "SAVED",
+            color = LinkColors.OrangePrimary,
+            fontFamily = MonoFont,
+            fontSize = 9.sp,
+            letterSpacing = .6.sp,
+        )
+        download?.isActive == true -> CircularProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.size(16.dp),
+            color = LinkColors.OrangePrimary,
+            trackColor = LinkColors.OrangePrimary.copy(alpha = 0.18f),
+            strokeWidth = 2.dp,
+        )
+        onDownload != null -> Icon(
+            Icons.Default.Download,
+            contentDescription = "Download highlight",
+            tint = LinkColors.OrangePrimary,
+            modifier = Modifier
+                .size(20.dp)
+                .clickable(onClick = onDownload),
+        )
     }
 }
 
