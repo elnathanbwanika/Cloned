@@ -18,8 +18,12 @@
 
 ## Highlight footer
 - `Highlight.playedAt`/`season` are raw optional strings from `content.json`; `HighlightFooterFormatter` (EAT, UTC+3) parses them tolerantly and formats `date · relative · Season x`. Never throw on bad dates — return no footer instead.
-- `minSdk` is 24 with no core-library desugaring, so use `java.util.Calendar`/`SimpleDateFormat` here, not `java.time`.
+- `minSdk` is 24 and core-library desugaring IS enabled (`desugar_jdk_libs_nio`), so `java.time` is safe app-wide. `HighlightFooter` still uses `java.util.Calendar`/`SimpleDateFormat`; either is fine.
 - `CardFooterText` in `Cards.kt` is the single footer style shared by Upcoming and Highlight cards. `rememberServerNow()` refreshes on ON_RESUME and at EAT midnight.
+
+## Mobile-data warning
+- `DownloadConditions.isMetered()` must never warn on Wi-Fi. The transport is authoritative (`NetworkMetering.isMobileData`): only `TRANSPORT_CELLULAR` is mobile data. Do NOT go back to checking `NET_CAPABILITY_NOT_METERED` alone — that flag is also absent for VPN tunnels and for Wi-Fi marked metered (hotspot/captive portal/user toggle), which caused false "You are on mobile data" warnings on Wi-Fi.
+- When the active network is a VPN, `DownloadConditions` follows `NetworkCapabilities.underlyingNetworks` (API 29+) to the real connection, then falls back to the best non-VPN network.
 
 ## Direct bucket files
 - Admin-console URLs are passed through unchanged. `DirectFileUrls.exact()` validates with OkHttp but returns the original string, so `%20`, `%5B`, `%5D` and parentheses are never decoded or double-encoded. `DownloadService` uses it for probe, segment and single-stream requests.
