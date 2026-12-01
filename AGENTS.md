@@ -23,7 +23,7 @@
 
 ## Mobile-data warning
 - `DownloadConditions.isMetered()` must never warn on Wi-Fi. The transport is authoritative (`NetworkMetering.isMobileData`): only `TRANSPORT_CELLULAR` is mobile data. Do NOT go back to checking `NET_CAPABILITY_NOT_METERED` alone — that flag is also absent for VPN tunnels and for Wi-Fi marked metered (hotspot/captive portal/user toggle), which caused false "You are on mobile data" warnings on Wi-Fi.
-- When the active network is a VPN, `DownloadConditions` follows `NetworkCapabilities.underlyingNetworks` (API 29+) to the real connection, then falls back to the best non-VPN network.
+- When the active network is a VPN, `DownloadConditions` scans `ConnectivityManager.getAllNetworks()` for the best non-VPN internet network (Wi-Fi/Ethernet preferred). Do NOT use `NetworkCapabilities.getUnderlyingNetworks()` — it is a hidden `@SystemApi` and fails CI with `Unresolved reference 'underlyingNetworks'`.
 
 ## Direct bucket files
 - Admin-console URLs are passed through unchanged. `DirectFileUrls.exact()` validates with OkHttp but returns the original string, so `%20`, `%5B`, `%5D` and parentheses are never decoded or double-encoded. `DownloadService` uses it for probe, segment and single-stream requests.

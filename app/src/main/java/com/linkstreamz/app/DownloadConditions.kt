@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import java.io.File
@@ -41,39 +40,32 @@ object DownloadConditions {
     /**
      * Capabilities of the network that actually carries traffic. When a VPN is
      * the active network, its capabilities describe the tunnel, not Wi-Fi or
-     * cellular, so the underlying network is inspected instead.
+     * cellular, so the real connection underneath is inspected instead.
+     *
+     * Note: [NetworkCapabilities.getUnderlyingNetworks] is a hidden @SystemApi,
+     * so we cannot use it here. Scanning [ConnectivityManager.getAllNetworks]
+     * is public API and still finds the Wi-Fi/cellular network a VPN runs over.
      */
     private fun activeInternetCapabilities(manager: ConnectivityManager): NetworkCapabilities? {
         val active = manager.activeNetwork
         val activeCaps = active?.let { capabilitiesOf(manager, it) }
-        if (activeCaps != null &&
-            !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-            activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        ) {
-            return activeCaps
-        }
+        if (activeCaps != null && isRealInternet(activeCaps)) return activeCaps
 
-        // VPN: use the connection the tunnel runs over (API 29+).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            activeCaps?.underlyingNetworks?.forEach { underlying ->
-                val caps = capabilitiesOf(manager, underlying)
-                if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                    return caps
-                }
-            }
-        }
-
-        // Fallback (older APIs, or a tunnel that exposes no underlying network):
-        // pick the best real, non-VPN internet network, preferring Wi-Fi/Ethernet.
+        // VPN (or no usable active network): pick the best real, non-VPN
+        // internet network, preferring Wi-Fi/Ethernet over cellular.
         @Suppress("DEPRECATION")
-        return manager.allNetworks
+        val networks = runCatching { manager.allNetworks.asList() }.getOrDefault(emptyList())
+        return networks
             .asSequence()
             .filter { it != active }
             .mapNotNull { capabilitiesOf(manager, it) }
-            .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
-            .filter { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+            .filter { isRealInternet(it) }
             .minByOrNull { transportRank(it) }
     }
+
+    private fun isRealInternet(capabilities: NetworkCapabilities): Boolean =
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 
     private fun capabilitiesOf(manager: ConnectivityManager, network: Network): NetworkCapabilities? =
         runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
