@@ -13,6 +13,9 @@
 - Engine publishes every 250 ms from the **sum of all segment counters** (not the stale post-download aggregate) with a ~3 s moving speed average; `AppUpdateNotificationService` observes the same state and posts at most once per second. The old bug was `downloadSegmented()` incrementing `SegmentState.done` while `publish()` read a separate `downloaded` AtomicLong that was only set at the end.
 - Completion hand-off lives in `AppUpdateCompletionController`: foreground launches the system installer immediately; background leaves only the "Tap to install" notification. A handled-file marker prevents duplicate launches after recomposition.
 
+## Compose images
+- Never load `R.mipmap.ic_launcher` with `painterResource`: on API 26+ it resolves to `mipmap-anydpi-v26/ic_launcher.xml`, an adaptive icon, and Compose throws `IllegalArgumentException: Only VectorDrawables and rasterized asset types are supported`. Use the `AppLogoMark` composable for the brand mark; `painterResource` is only safe for vector or PNG/JPG/WEBP drawables.
+
 ## Highlight footer
 - `Highlight.playedAt`/`season` are raw optional strings from `content.json`; `HighlightFooterFormatter` (EAT, UTC+3) parses them tolerantly and formats `date · relative · Season x`. Never throw on bad dates — return no footer instead.
 - `minSdk` is 24 with no core-library desugaring, so use `java.util.Calendar`/`SimpleDateFormat` here, not `java.time`.
